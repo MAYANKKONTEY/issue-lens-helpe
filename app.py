@@ -82,12 +82,22 @@ def md_escape(value: Any, max_len: int = 2000) -> str:
     return text.replace("\n", " ")
 
 
+def code_span(value: Any, max_len: int = 200) -> str:
+    """Inline code: Markdown/HTML are not interpreted inside backticks, so only strip backticks."""
+    text = ("" if value is None else str(value)).replace("`", "'").replace("\n", " ")
+    if len(text) > max_len:
+        text = text[:max_len] + "…"
+    return f"`{text}`" if text.strip() else ""
+
+
 def ai_text(value: Any, max_len: int = 8000) -> str:
     """AI text keeps its Markdown (lists, `code`) but raw HTML is neutralized."""
     text = "" if value is None else str(value)
     if len(text) > max_len:
         text = text[:max_len] + "…"
-    return text.replace("<", "&lt;").replace(">", "&gt;")
+    # Neutralize angle brackets outside inline/fenced code (inside code they are shown literally anyway).
+    parts = re.split(r"(`+[^`]*`+)", text)
+    return "".join(p if p.startswith("`") else p.replace("<", "&lt;").replace(">", "&gt;") for p in parts)
 
 
 def safe_url(url: Any) -> Optional[str]:
@@ -269,6 +279,13 @@ def run_analysis(raw_input: str) -> None:
             status.update(label="Analysis failed", state="error")
             st.session_state["last_error"] = err
             return
+        except Exception:
+            logger.exception("Unexpected failure while analyzing %s", key)
+            status.update(label="Analysis failed", state="error")
+            st.session_state["last_error"] = PipelineError(
+                "Something unexpected went wrong while analyzing this issue.", "internal"
+            )
+            return
         status.update(
             label=("Loaded from shared cache ⚡" if hit else f"Analysis ready in {bundle.elapsed_s:.1f}s"),
             state="complete",
@@ -440,7 +457,7 @@ def render_overview(bundle: AnalysisBundle) -> None:
         _bullets("🧭 What to investigate next", field(a, "what_to_investigate_next", ""))
 
     if bundle.keywords:
-        st.caption("Search keywords: " + ", ".join(f"`{md_escape(k, 60).replace('`', '')}`" for k in bundle.keywords[:15]))
+        st.caption("Search keywords: " + ", ".join(code_span(k, 60) for k in bundle.keywords[:15]))
 
 
 def render_files(bundle: AnalysisBundle) -> None:
@@ -478,7 +495,7 @@ def render_files(bundle: AnalysisBundle) -> None:
         for f in extra:
             conf = str(field(f, "confidence_type", "inferred")).upper()
             st.markdown(
-                f"- `{md_escape(field(f, 'file_path', ''), 200).replace('`', '')}` · {md_escape(conf, 12)} — "
+                f"- {code_span(field(f, 'file_path', ''))} · {md_escape(conf, 12)} — "
                 f"{md_escape(field(f, 'why_relevant', ''), 400)}"
             )
 

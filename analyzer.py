@@ -95,6 +95,21 @@ IGNORED_PATH_PATTERNS = [
 _IGNORED_RE = re.compile("|".join(f"(?:{p})" for p in IGNORED_PATH_PATTERNS), re.IGNORECASE)
 _BINARY_EXT_RE = re.compile(IGNORED_PATH_PATTERNS[-1], re.IGNORECASE)
 
+# Fast-path equivalents of IGNORED_PATH_PATTERNS (kept in sync; verified by tests).
+_IGNORED_DIR_SEGMENTS = {
+    "node_modules", "bower_components", ".git", ".github", "vendor", "dist", "build", ".next",
+    ".nuxt", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv",
+    "venv", "site-packages",
+}
+_IGNORED_ROOT_SEGMENTS = {"env", ".env"}
+_IGNORED_BASENAMES = {
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
+    "uv.lock", "pipfile.lock", "gemfile.lock", "cargo.lock", "composer.lock", "go.sum",
+}
+_IGNORED_SUFFIX_RE = re.compile(
+    r"(?:\.min\.(?:js|css)|\.(?:js|css)\.map)$|" + IGNORED_PATH_PATTERNS[-1], re.IGNORECASE
+)
+
 # Stop words to ignore during issue keyword extraction
 COMMON_STOP_WORDS: Set[str] = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are",
@@ -451,6 +466,12 @@ def _add_identifier(acc: _KeywordAccumulator, token: str, weight: float, split: 
         return
     if "." in token:
         parts = [p for p in token.split(".") if p]
+        while len(parts) > 1 and parts[0].lower() in ("self", "this", "cls"):
+            parts = parts[1:]
+        if len(parts) == 1:
+            _add_identifier(acc, parts[0], weight, split=split)
+            return
+        token = ".".join(parts)
         if len(parts) >= 2 and all(len(p) >= 2 for p in parts) and max(len(p) for p in parts) >= 3:
             acc.add(token, weight)
         for i, part in enumerate(parts):
@@ -740,7 +761,7 @@ def resolve_path_mentions(
         if len(hits) == 1:
             accept(hits[0])
             continue
-        primary = [h for h in hits if _path_category(h) is None and not _IGNORED_RE.search(h)]
+        primary = [h for h in hits if _path_category(h) is None and not is_ignored_path(h)]
         if len(primary) == 1:
             accept(primary[0])
     return resolved
@@ -761,11 +782,24 @@ def is_ignored_path(path: str) -> bool:
     """Check if file path belongs to ignored build/cache/vendor directories."""
     if not path:
         return True
-    return bool(_IGNORED_RE.search(path.replace("\\", "/")))
+    norm = path.replace("\\", "/").lower()
+    segments = norm.split("/")
+    if segments[-1] in _IGNORED_BASENAMES:
+        return True
+    if len(segments) > 1:
+        if segments[0] in _IGNORED_ROOT_SEGMENTS:
+            return True
+        for seg in segments[:-1]:
+            if seg in _IGNORED_DIR_SEGMENTS:
+                return True
+    return bool(_IGNORED_SUFFIX_RE.search(norm))
+
+
+_COMPACT_TABLE = str.maketrans("", "", "_-. ")
 
 
 def _compact(s: str) -> str:
-    return s.replace("_", "").replace("-", "").replace(".", "").replace(" ", "")
+    return s.translate(_COMPACT_TABLE)
 
 
 class _PreparedKeyword:
