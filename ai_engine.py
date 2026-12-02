@@ -92,7 +92,8 @@ KNOWN_CHECKLIST_CATEGORIES = (
 def _truncate(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
-    return text[: max(0, limit - 15)].rstrip() + " ... [truncated]"
+    suffix = " ... [truncated]"
+    return text[: max(0, limit - len(suffix))].rstrip() + suffix
 
 
 def _coerce_text(value: Any, limit: int = MAX_TEXT_FIELD_CHARS) -> str:
@@ -708,12 +709,17 @@ def _error_code(exc: BaseException) -> Optional[int]:
 def _is_transport_timeout(exc: BaseException) -> bool:
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
-    try:
-        import httpx  # type: ignore
-        if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+    for module_name in ("httpx", "httpx2"):  # google-genai uses one of these transports
+        try:
+            mod = __import__(module_name)
+        except Exception:
+            continue
+        excs = tuple(
+            c for c in (getattr(mod, "TimeoutException", None), getattr(mod, "TransportError", None))
+            if isinstance(c, type)
+        )
+        if excs and isinstance(exc, excs):
             return True
-    except Exception:  # pragma: no cover
-        pass
     return False
 
 
