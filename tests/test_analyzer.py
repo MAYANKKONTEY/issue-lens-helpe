@@ -189,6 +189,19 @@ class TestIgnoredPaths:
     def test_not_ignored_segment_boundaries(self, path):
         assert not is_ignored_path(path)
 
+    def test_fast_path_matches_documented_patterns(self):
+        import analyzer
+        samples = [
+            "node_modules/a.js", "x/node_modules/a.js", "a/.git/HEAD", ".github/workflows/ci.yml",
+            "vendor/x.go", "src/vendor/x.go", "src/vendors/x.go", "dist/a.js", "redist/a.js",
+            "build/x", "rebuild/x", "src/build.py", ".next/x", "__pycache__/a.pyc", ".tox/x",
+            ".venv/x", "venv/x", "myvenv/x", "env/x", ".env/x", "src/env/x.py", "env.py", ".env",
+            "site-packages/x.py", "yarn.lock", "web/yarn.lock", "myyarn.lock", "go.sum", "Cargo.lock",
+            "a.min.js", "a.min.css", "a.js.map", "img/a.PNG", "a.pyc", "src/main.py", "README.md",
+        ]
+        for path in samples:
+            assert is_ignored_path(path) == bool(analyzer._IGNORED_RE.search(path)), path
+
     def test_windows_separators(self):
         assert is_ignored_path("node_modules\\x\\y.js")
         assert not is_ignored_path("src\\pkg\\mod.py")

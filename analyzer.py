@@ -142,18 +142,18 @@ COMMON_STOP_WORDS: Set[str] = {
     "sure", "take", "thing", "things", "think", "though", "try", "trying", "two", "use", "used",
     "uses", "want", "wants", "way", "well", "will", "within", "without", "work", "working",
     "works", "worked", "wrong", "yes", "yet", "able", "already", "actually", "additional",
-    "environment", "describe", "additional", "summary", "details", "detail", "proposal",
+    "environment", "summary", "details", "detail", "proposal",
     "solution", "alternatives", "considered", "motivation", "checklist", "reproduction",
     "expect", "shows", "show", "shown", "given", "via", "etc", "per", "lot", "let", "put",
-    "whether", "ever", "seen", "able", "unable", "occurs", "occur", "occurred", "cause",
+    "whether", "ever", "seen", "unable", "occurs", "occur", "occurred", "cause",
     "causes", "caused", "reason", "hello", "thank", "anyone", "someone", "user", "users",
     # Tooling / generic code words that are poor retrieval signals on their own
     "http", "https", "www", "com", "org", "html", "pip", "npm", "yarn", "sudo", "install",
     "installed", "python", "python3", "node", "true", "false", "none", "null", "nil",
-    "undefined", "self", "this", "return", "import", "def", "class", "function", "const", "var",
+    "undefined", "self", "return", "import", "def", "class", "function", "const", "var",
     "print", "console", "log", "str", "int", "bool", "dict", "list", "object", "string",
     "value", "values", "data", "type", "name", "args", "kwargs", "foo", "bar", "baz", "main",
-    "traceback", "recent", "call", "last", "most", "module", "lambda", "anonymous",
+    "traceback", "recent", "call", "last", "module", "lambda", "anonymous",
     # Common label vocabulary
     "area", "kind", "status", "priority", "enhancement", "question", "wontfix", "duplicate",
     "invalid", "triage", "pending", "confirmed", "needs-triage", "good-first-issue",
@@ -1587,7 +1587,7 @@ class RepositoryAnalyzer:
         ranked = self.rank_candidate_files(file_tree, keywords, mentioned_files)
         file_snippets: List[FileSnippet] = []
         seen: Set[str] = set()
-        for path, score, reason in ranked:
+        for path, _score, reason in ranked:
             if path in seen:
                 continue
             seen.add(path)
