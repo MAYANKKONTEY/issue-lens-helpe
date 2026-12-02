@@ -406,6 +406,11 @@ def _repo_to_dict(meta: Any, owner: str, repo: str) -> Dict[str, Any]:
     }
 
 
+def _is_private(meta: Any) -> bool:
+    val = meta.get("private") if isinstance(meta, dict) else getattr(meta, "private", False)
+    return val is True
+
+
 def _issue_to_dict(data: Any, owner: str, repo: str, number: int) -> Dict[str, Any]:
     g = (lambda k, d=None: data.get(k, d)) if isinstance(data, dict) else (lambda k, d=None: getattr(data, k, d))
     html_url = g("html_url") or f"https://github.com/{owner}/{repo}/issues/{number}"
@@ -660,6 +665,13 @@ def _run_live(
     try:
         _emit(progress, f"Loading repository {owner}/{repo_name}…")
         repo_meta = _github_call(client.fetch_repo_metadata, owner, repo_name, what="repository")
+        if _is_private(repo_meta):
+            # The (server or user) token may be able to read private repositories, but the
+            # result would land in the shared cache and be served to anyone with the link.
+            raise PipelineError(
+                f"{owner}/{repo_name} is a private repository. IssueLens only analyzes public repositories.",
+                "not_found",
+            )
         repo = _repo_to_dict(repo_meta, owner, repo_name)
 
         _emit(progress, f"Loading issue #{number}…")
@@ -871,6 +883,29 @@ class ResultCache:
         finally:
             if acquired:
                 lk.release()
+
+
+class GlobalRateLimiter:
+    """Process-wide sliding-window limiter (thread-safe).
+
+    The per-session limit resets with every new browser session, so this cap is
+    what actually protects the server's Gemini / GitHub quota from abuse.
+    """
+
+    def __init__(self, limit: int, window_s: float = 3600.0) -> None:
+        self.limit = max(1, int(limit))
+        self.window_s = float(window_s)
+        self._times: List[float] = []
+        self._lock = threading.Lock()
+
+    def try_acquire(self, now: Optional[float] = None) -> Tuple[bool, int]:
+        """Record one use if under the limit; return ``(allowed, wait_seconds)``."""
+        now = time.time() if now is None else now
+        with self._lock:
+            allowed, wait = check_quota(self._times, self.limit, self.window_s, now=now)
+            if allowed:
+                self._times.append(now)
+            return allowed, wait
 
 
 def check_quota(timestamps: List[float], limit: int, window_s: float = 3600.0, now: Optional[float] = None) -> Tuple[bool, int]:

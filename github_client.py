@@ -78,6 +78,9 @@ class RepoMetadata:
     forks: int
     open_issues: int
     html_url: str
+    # True for private/internal repositories. IssueLens must never analyze these:
+    # the server token might be able to read them, and results are shared publicly.
+    private: bool = False
 
     def __getitem__(self, key: str) -> Any:
         return getattr(self, key)
@@ -283,6 +286,16 @@ def parse_github_url(url: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+def _has_dot_segment(value: str) -> bool:
+    """True if ``value`` has an empty, ``.`` or ``..`` path segment (``/`` or ``\\`` separated).
+
+    urllib3 removes dot segments when it prepares a URL, so ``a/../../user``
+    would escape ``/repos/{owner}/{repo}/...`` and send an authenticated request
+    to an arbitrary API path. Git never produces such paths or ref names.
+    """
+    return any(seg in ("", ".", "..") for seg in re.split(r"[/\\]", value))
+
 
 def _env_base(name: str, default: str) -> str:
     value = (os.environ.get(name) or "").strip()
@@ -617,6 +630,7 @@ class GitHubClient:
             forks=int(data.get("forks_count") or 0),
             open_issues=int(data.get("open_issues_count") or 0),
             html_url=data.get("html_url") or f"https://github.com/{owner}/{repo}",
+            private=bool(data.get("private")) or str(data.get("visibility") or "public").lower() != "public",
         )
 
     get_repository = fetch_repo_metadata
@@ -746,6 +760,8 @@ class GitHubClient:
         return any(name.endswith(ext) for ext in self.EXCLUDED_EXTENSIONS)
 
     def _fetch_tree_paths(self, owner: str, repo: str, ref: str) -> Tuple[List[str], bool]:
+        if not ref or _has_dot_segment(ref):
+            raise InvalidGitHubURLError("Invalid branch name.")
         resp = self._request(
             "GET",
             f"/repos/{self._seg(owner)}/{self._seg(repo)}/git/trees/{quote(ref, safe='/')}",
@@ -843,6 +859,8 @@ class GitHubClient:
         if not clean_path:
             return None
         target_ref = branch or ref
+        if _has_dot_segment(clean_path) or (target_ref and _has_dot_segment(target_ref)):
+            return None  # never let "../" re-target an authenticated request
         quoted_path = quote(clean_path, safe="/")
         raw_url = (
             f"{self.RAW_BASE_URL}/{self._seg(owner)}/{self._seg(repo)}/"

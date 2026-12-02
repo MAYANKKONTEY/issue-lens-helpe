@@ -92,7 +92,9 @@ supports **WebSockets**, which Streamlit needs.
   popular issues cost GitHub/Gemini calls only once per hour.
 - **Per-session limits:** each browser session can run `MAX_ANALYSES_PER_SESSION_PER_HOUR` AI analyses (10),
   and at most `MAX_CONCURRENT_AI_CALLS` (4) Gemini calls run at once across the server. This protects
-  your key from a single heavy user.
+  your key from a single heavy user. Because opening a new session is free, `MAX_ANALYSES_PER_HOUR` (200)
+  caps fresh analyses that use the server keys across the whole process (users who enter both of their
+  own keys are exempt). Private repositories are always refused.
 - **The real bottleneck is your Gemini API quota.** Free-tier keys have per-minute and per-day request limits
   (check yours in Google AI Studio). With `ALLOW_USER_KEYS=true`, visitors can paste their own key
   (used only for their session), which takes load off yours. The demo samples need no AI calls.

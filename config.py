@@ -19,6 +19,9 @@ GITHUB_TOKEN                       (none)    Server-side GitHub token (5,000 req
 GEMMA_MODEL                        (engine)  Override the Gemma model id
 CACHE_TTL_SECONDS                  3600      How long a finished analysis is shared
 MAX_ANALYSES_PER_SESSION_PER_HOUR  10        Fresh (non-cached) analyses per session/hour
+MAX_ANALYSES_PER_HOUR              200       Fresh analyses per server process/hour using
+                                             a server key (sessions are free to create,
+                                             so this is the real abuse cap)
 MAX_CONCURRENT_AI_CALLS            4         Parallel Gemma requests per server process
 ALLOW_USER_KEYS                    true      Show optional "bring your own key" fields
 DEBUG                              false     Show stack traces in the UI (never in prod)
@@ -139,6 +142,7 @@ class Settings:
     max_concurrent_ai_calls: int
     allow_user_keys: bool
     debug: bool
+    max_analyses_per_hour: int = 200
 
     @property
     def has_server_gemini_key(self) -> bool:
@@ -160,6 +164,7 @@ class Settings:
             f"cache_ttl_seconds={self.cache_ttl_seconds}, "
             f"max_analyses_per_session_per_hour={self.max_analyses_per_session_per_hour}, "
             f"max_concurrent_ai_calls={self.max_concurrent_ai_calls}, "
+            f"max_analyses_per_hour={self.max_analyses_per_hour}, "
             f"allow_user_keys={self.allow_user_keys}, debug={self.debug})"
         )
 
@@ -179,4 +184,5 @@ def load_settings() -> Settings:
         max_concurrent_ai_calls=get_int("MAX_CONCURRENT_AI_CALLS", 4, minimum=1, maximum=64),
         allow_user_keys=get_bool("ALLOW_USER_KEYS", True),
         debug=get_bool("DEBUG", False),
+        max_analyses_per_hour=get_int("MAX_ANALYSES_PER_HOUR", 200, minimum=1, maximum=1_000_000),
     )

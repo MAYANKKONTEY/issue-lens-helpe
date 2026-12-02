@@ -24,6 +24,8 @@ services:
         value: "3600"
       - key: MAX_ANALYSES_PER_SESSION_PER_HOUR
         value: "10"
+      - key: MAX_ANALYSES_PER_HOUR
+        value: "200"
       - key: MAX_CONCURRENT_AI_CALLS
         value: "4"
       - key: ALLOW_USER_KEYS

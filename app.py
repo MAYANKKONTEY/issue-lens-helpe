@@ -90,11 +90,40 @@ def code_span(value: Any, max_len: int = 200) -> str:
     return f"`{text}`" if text.strip() else ""
 
 
+_ZWSP = "\u200b"  # invisible; breaks Markdown link/image syntax without changing what users read
+_MD_INLINE_LINK = re.compile(r"\]\(([ \t]*\n?[ \t]*<?)([^\s)>]{0,2048})")
+_MD_IMAGE = re.compile(r"!\[")
+_MD_LINK_DEF = re.compile(r"(?m)^([ \t]{0,3})\[(?=[^\]\n]{1,999}\]:)")
+_BARE_URL = re.compile(r"(?i)\b(https?|ftp)://(?!github\.com/)")
+_BARE_WWW = re.compile(r"(?i)(?<![/\w.])www\.")
+
+
+def _neutralize_links(text: str) -> str:
+    """Make untrusted Markdown unable to show images or link anywhere but github.com.
+
+    Model output can be steered by the (attacker-written) issue text, so a prompt
+    injection could otherwise plant phishing links or tracking images (which every
+    viewer's browser would load). Applied to the whole string, code included:
+    backtick-aware splitting is easy to desynchronize from the real Markdown parser.
+    """
+    def link(m: "re.Match[str]") -> str:
+        if pipeline.is_safe_github_url(m.group(2)):
+            return m.group(0)
+        return "]" + _ZWSP + "(" + m.group(1) + m.group(2)
+
+    text = _MD_INLINE_LINK.sub(link, text)
+    text = _MD_IMAGE.sub("!" + _ZWSP + "[", text)
+    text = _MD_LINK_DEF.sub(lambda m: m.group(1) + _ZWSP + "[", text)
+    text = _BARE_URL.sub(lambda m: m.group(1) + ":" + _ZWSP + "//", text)
+    return _BARE_WWW.sub("www" + _ZWSP + ".", text)
+
+
 def ai_text(value: Any, max_len: int = 8000) -> str:
-    """AI text keeps its Markdown (lists, `code`) but raw HTML is neutralized."""
+    """AI text keeps its Markdown (lists, `code`) but raw HTML, images and non-GitHub links are neutralized."""
     text = "" if value is None else str(value)
     if len(text) > max_len:
         text = text[:max_len] + "…"
+    text = _neutralize_links(text)
     # Neutralize angle brackets outside inline/fenced code (inside code they are shown literally anyway).
     parts = re.split(r"(`+[^`]*`+)", text)
     return "".join(p if p.startswith("`") else p.replace("<", "&lt;").replace(">", "&gt;") for p in parts)
@@ -162,6 +191,12 @@ def _session_list(name: str) -> List[float]:
 def get_result_cache(ttl_seconds: int, max_entries: int = 500) -> pipeline.ResultCache:
     """One shared TTL/LRU cache for all users: popular issues are analyzed once."""
     return pipeline.ResultCache(ttl_seconds=ttl_seconds, max_entries=max_entries)
+
+
+@st.cache_resource(show_spinner=False)
+def get_global_limiter(limit: int) -> pipeline.GlobalRateLimiter:
+    """Process-wide hourly cap on fresh analyses that use the server keys."""
+    return pipeline.GlobalRateLimiter(limit=limit, window_s=3600.0)
 
 
 @st.cache_data(ttl=60, show_spinner=False, max_entries=50)
@@ -247,11 +282,14 @@ def run_analysis(raw_input: str) -> None:
     cache = get_result_cache(SETTINGS.cache_ttl_seconds)
     timestamps = _session_list("analysis_times")
     limit = SETTINGS.max_analyses_per_session_per_hour
+    uses_server_keys = key_source == "server" or (
+        bool(SETTINGS.github_token) and github_token == SETTINGS.github_token
+    )
 
     with st.status(f"Analyzing {key}…", expanded=False) as status:
 
         def progress(msg: str) -> None:
-            status.update(label=msg)
+            status.update(label=md_escape(msg, 200))
 
         def compute() -> AnalysisBundle:
             allowed, wait = pipeline.check_quota(timestamps, limit)
@@ -263,6 +301,19 @@ def run_analysis(raw_input: str) -> None:
                     "session_limit",
                     retry_after_s=wait,
                 )
+            # New sessions are free to open, so also cap fresh analyses that spend the
+            # server's own Gemini / GitHub quota across the whole process.
+            if uses_server_keys:
+                ok, gwait = get_global_limiter(SETTINGS.max_analyses_per_hour).try_acquire()
+                if not ok:
+                    gmins = max(1, round(gwait / 60))
+                    raise PipelineError(
+                        "IssueLens has reached its hourly limit of new analyses. "
+                        f"Please try again in about {gmins} minute{'s' if gmins != 1 else ''}, "
+                        "or add your own Gemini key and GitHub token in the sidebar.",
+                        "busy",
+                        retry_after_s=gwait,
+                    )
             timestamps.append(time.time())
             return pipeline.run_analysis(
                 key,
@@ -319,6 +370,7 @@ def render_sidebar() -> None:
                     "Gemini API key",
                     key="user_gemini_key",
                     type="password",
+                    max_chars=256,
                     placeholder="Leave empty to use the server setting",
                     help="Get one at aistudio.google.com. Used only for this browser session.",
                 )
@@ -326,6 +378,7 @@ def render_sidebar() -> None:
                     "GitHub token",
                     key="user_github_token",
                     type="password",
+                    max_chars=256,
                     placeholder="Leave empty to use the server setting",
                     help="A classic or fine-grained token with no scopes is enough for public repos.",
                 )
@@ -563,6 +616,7 @@ def render_tests(bundle: AnalysisBundle) -> None:
                 st.caption(f"Location: {md_escape(loc, 300)}")
     if to_run:
         st.markdown("#### Commands to run locally")
+        st.caption("⚠️ Suggested by AI from public issue text, which anyone can write. Read every command before running it.")
         st.code("\n".join(to_run[:20]), language="bash")
 
 
@@ -594,7 +648,7 @@ def render_checklist(bundle: AnalysisBundle) -> None:
                 task,
                 value=bool(saved.get(wkey, False)),
                 key=wkey,
-                help=details[:500] or None,
+                help=ai_text(details, 500) or None,
                 on_change=_check_changed,
                 args=(store_key, wkey),
             )
