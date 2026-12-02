@@ -797,39 +797,69 @@ def _run_live(
 # ---------------------------------------------------------------------------
 
 
+class _Flight:
+    """One in-progress computation that concurrent callers for the same key wait on."""
+
+    __slots__ = ("done", "value", "error")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.value: Any = None
+        self.error: Optional[BaseException] = None
+
+
+def _share_error_default(exc: BaseException) -> bool:
+    """Errors that may be handed to other callers waiting on the same key.
+
+    Only :class:`PipelineError` is shared, and never ``session_limit`` (that is the
+    *leader's* own per-session quota, not a property of the issue). Anything else
+    (including Streamlit's stop/rerun control-flow exceptions) makes a waiter retry.
+    """
+    return isinstance(exc, PipelineError) and exc.kind != "session_limit"
+
+
 class ResultCache:
     """Thread-safe TTL/LRU cache with per-key single-flight.
 
     Used instead of ``st.cache_data`` so that (a) live progress can be streamed from
     inside the computation, (b) transient/degraded results are not cached, and
-    (c) concurrent requests for the same issue compute it only once.
+    (c) concurrent requests for the same issue compute it only once: callers that
+    arrive while a computation is in flight wait for it and receive its result -
+    even a non-cacheable (degraded) one, or its shareable error - instead of each
+    recomputing it one after another.
     """
+
+    BUSY_MESSAGE = "This issue is still being analyzed for another visitor. Please try again in a minute."
 
     def __init__(self, ttl_seconds: float = 3600, max_entries: int = 500) -> None:
         self.ttl = float(ttl_seconds)
         self.max_entries = max(1, int(max_entries))
         self._data: "OrderedDict[str, Tuple[float, Any]]" = OrderedDict()
         self._lock = threading.Lock()
-        self._key_locks: Dict[str, threading.Lock] = {}
+        self._inflight: Dict[str, _Flight] = {}
         self.hits = 0
         self.misses = 0
+        self.shared = 0
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._data)
 
+    def _get_locked(self, key: str, now: float) -> Any:
+        item = self._data.get(key)
+        if item is None:
+            return None
+        expires, value = item
+        if expires < now:
+            self._data.pop(key, None)
+            return None
+        self._data.move_to_end(key)
+        return value
+
     def get(self, key: str) -> Any:
         now = time.monotonic()
         with self._lock:
-            item = self._data.get(key)
-            if item is None:
-                return None
-            expires, value = item
-            if expires < now:
-                self._data.pop(key, None)
-                return None
-            self._data.move_to_end(key)
-            return value
+            return self._get_locked(key, now)
 
     def set(self, key: str, value: Any) -> None:
         if self.ttl <= 0:
@@ -844,45 +874,65 @@ class ResultCache:
         with self._lock:
             self._data.clear()
 
-    def _key_lock(self, key: str) -> threading.Lock:
+    def inflight_count(self) -> int:
         with self._lock:
-            lk = self._key_locks.get(key)
-            if lk is None:
-                if len(self._key_locks) > self.max_entries * 2:
-                    for k in [k for k, l in self._key_locks.items() if not l.locked()]:
-                        self._key_locks.pop(k, None)
-                lk = threading.Lock()
-                self._key_locks[key] = lk
-            return lk
+            return len(self._inflight)
 
     def get_or_compute(
         self, key: str, compute: Callable[[], Any], *, is_cacheable: Callable[[Any], bool] = lambda v: True,
-        wait_timeout: float = 180.0,
+        wait_timeout: float = 180.0, share_error: Callable[[BaseException], bool] = _share_error_default,
     ) -> Tuple[Any, bool]:
-        """Return ``(value, was_cache_hit)``. ``compute`` runs at most once per key at a time."""
-        val = self.get(key)
-        if val is not None:
+        """Return ``(value, served_without_computing)``.
+
+        ``compute`` runs at most once per key at a time. The second item is True for a
+        cache hit *and* for a caller that received another caller's in-flight result,
+        i.e. whenever this caller did not spend a computation of its own. A waiter that
+        gives up after ``wait_timeout`` gets a ``busy`` :class:`PipelineError` instead of
+        starting a duplicate computation.
+        """
+        deadline = time.monotonic() + max(0.0, float(wait_timeout))
+        while True:
             with self._lock:
-                self.hits += 1
-            return val, True
-        lk = self._key_lock(key)
-        acquired = lk.acquire(timeout=wait_timeout)
-        try:
-            if acquired:
-                val = self.get(key)
+                val = self._get_locked(key, time.monotonic())
                 if val is not None:
-                    with self._lock:
-                        self.hits += 1
+                    self.hits += 1
                     return val, True
-            with self._lock:
-                self.misses += 1
-            val = compute()
-            if val is not None and is_cacheable(val):
-                self.set(key, val)
-            return val, False
-        finally:
-            if acquired:
-                lk.release()
+                flight = self._inflight.get(key)
+                leader = flight is None
+                if leader:
+                    flight = _Flight()
+                    self._inflight[key] = flight
+                    self.misses += 1
+
+            if leader:
+                try:
+                    val = compute()
+                    flight.value = val
+                    if val is not None and is_cacheable(val):
+                        self.set(key, val)
+                    return val, False
+                except BaseException as exc:
+                    flight.error = exc
+                    raise
+                finally:
+                    with self._lock:
+                        if self._inflight.get(key) is flight:
+                            del self._inflight[key]
+                    flight.done.set()
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not flight.done.wait(remaining):
+                raise PipelineError(self.BUSY_MESSAGE, "busy", retry_after_s=60)
+            err = flight.error
+            if err is None and flight.value is not None:
+                with self._lock:
+                    self.shared += 1
+                return flight.value, True
+            if err is not None and share_error(err):
+                if isinstance(err, PipelineError):  # fresh instance: never re-raise one object in many threads
+                    raise PipelineError(err.user_message, err.kind, hint=err.hint, retry_after_s=err.retry_after_s)
+                raise err
+            # Leader failed for a reason specific to it (or returned None): try again ourselves.
 
 
 class GlobalRateLimiter:

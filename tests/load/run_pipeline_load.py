@@ -107,6 +107,7 @@ BEHAVIOUR: Dict[int, str] = {}
 AI_STATS = collections.Counter()
 _ai_lock = threading.Lock()
 _inflight = [0, 0]  # current, peak
+_tl = threading.local()  # issue number being analyzed on this thread (the AI call runs on it)
 
 
 class _Resp:
@@ -116,8 +117,10 @@ class _Resp:
 
 class FakeModels:
     def generate_content(self, model: str, contents: str, config: Any = None) -> _Resp:
-        m = re.search(r"case (\d+)", contents) or re.search(r"#(\d+)", contents)
-        n = int(m.group(1)) if m else 0
+        n = getattr(_tl, "issue", None)
+        if n is None:
+            m = re.search(r"case (\d+)", contents)
+            n = int(m.group(1)) if m else 0
         beh = BEHAVIOUR.get(n, "ok")
         with _ai_lock:
             AI_STATS["calls"] += 1
@@ -213,6 +216,7 @@ def fire(
     gemini_key: Optional[str] = "fake-key",
     ai_fallback_offline: bool = True,
     session_limit: int = 10_000,
+    unique_keys: bool = False,
 ) -> Tuple[List[Tuple[float, str, Any, bool]], float]:
     """Run n_requests concurrent app-style analyses; return [(latency, outcome, value, hit)]."""
     results: List[Tuple[float, str, Any, bool]] = []
@@ -230,6 +234,7 @@ def fire(
             if not allowed:
                 raise PipelineError("limit", "session_limit", retry_after_s=wait)
             timestamps.append(time.time())
+            _tl.issue = n
             return counted_run(issue, gemini_api_key=gemini_key, github_token=None,
                                use_demo_fallback=True, ai_fallback_offline=ai_fallback_offline)
 
@@ -237,7 +242,8 @@ def fire(
         t0 = time.monotonic()
         try:
             val, hit = cache.get_or_compute(
-                f"{pipeline.normalize_issue_input(issue)}|default|{key_part}", compute,
+                f"{pipeline.normalize_issue_input(issue)}|default|{key_part}" + (f"|{i}" if unique_keys else ""),
+                compute,
                 is_cacheable=lambda b: bool(getattr(b, "cacheable", True)),
             )
             out = ("ok", val, hit)
@@ -390,13 +396,64 @@ def scenario_cache() -> None:
     check(all(r[1] == "ok" and r[2].mode == "offline" for r in results), "offline mode works under load")
     check(len(cache) <= 5, f"LRU bound respected ({len(cache)} <= 5)")
     inflight = getattr(cache, "_inflight", getattr(cache, "_key_locks", {}))
-    check(len(inflight) <= 10, f"single-flight bookkeeping bounded ({len(inflight)})")
+    check(len(inflight) == 0, f"single-flight bookkeeping is released after each computation ({len(inflight)})")
     time.sleep(2.2)
     check(all(cache.get(f"acme/widgets#{n}|default|offline") is None for n in range(1, N_ISSUES + 1)),
           "entries expire after TTL")
     c0 = pipeline.ResultCache(ttl_seconds=0)
     c0.get_or_compute("k", lambda: "v")
     check(len(c0) == 0, "ttl=0 disables caching")
+
+
+class FakeStop(BaseException):
+    """Stands in for Streamlit's StopException/RerunException (BaseException subclasses)."""
+
+
+def _leader_case(kind: str) -> None:
+    cache = pipeline.ResultCache(ttl_seconds=3600)
+    first = threading.Event()
+    outcomes: List[str] = []
+    lock = threading.Lock()
+
+    def compute(i: int) -> Any:
+        if i == 0:
+            first.set()
+            time.sleep(0.5)  # let the others queue up behind this leader
+            if kind == "stop":
+                raise FakeStop()
+            raise PipelineError("limit", "session_limit")
+        return counted_run("acme/widgets#1", gemini_api_key=None, github_token=None)
+
+    def worker(i: int) -> None:
+        if i:
+            first.wait()
+        try:
+            _, hit = cache.get_or_compute("k", lambda: compute(i))
+            res = "hit" if hit else "fresh"
+        except PipelineError as exc:
+            res = exc.kind
+        except FakeStop:
+            res = "stopped"
+        with lock:
+            outcomes.append(res)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    c = collections.Counter(outcomes)
+    print(f"  {kind}: outcomes={dict(c)}")
+    leader_out = "stopped" if kind == "stop" else "session_limit"
+    check(c[leader_out] == 1 and c["fresh"] == 1 and c["hit"] == 4,
+          f"{kind}: only the leader fails; one waiter recomputes, the rest share it")
+
+
+def scenario_leader() -> None:
+    print("\n== leader: the computing session hits its own limit / is stopped; waiters must not inherit that")
+    reset()
+    for kind in ("session_limit", "stop"):
+        _leader_case(kind)
 
 
 def scenario_quota() -> None:
@@ -427,9 +484,12 @@ def scenario_throughput() -> None:
     reset()
     cache = pipeline.ResultCache(ttl_seconds=0)
     gh0 = GH_REQUESTS["total"]
-    results, wall = fire(cache, 100, list(range(1, N_ISSUES + 1)), gemini_key=None)
+    cpu0 = time.process_time()
+    results, wall = fire(cache, 100, list(range(1, N_ISSUES + 1)), gemini_key=None, unique_keys=True)
+    cpu = time.process_time() - cpu0
     summarize(results, wall)
-    print(f"  GitHub requests per analysis={(GH_REQUESTS['total'] - gh0) / len(results):.1f}")
+    print(f"  GitHub requests per analysis={(GH_REQUESTS['total'] - gh0) / len(results):.1f} "
+          f"CPU per analysis={cpu / len(results) * 1000:.0f}ms (incl. in-process fake GitHub)")
     check(all(r[1] == "ok" for r in results), "100 uncached offline analyses succeed")
 
 
@@ -440,7 +500,7 @@ def scenario_memory_rounds() -> None:
     sizes = []
     for rnd in range(4):
         cache = pipeline.ResultCache(ttl_seconds=0)
-        fire(cache, 100, list(range(1, N_ISSUES + 1)), gemini_key=None)
+        fire(cache, 100, list(range(1, N_ISSUES + 1)), gemini_key=None, unique_keys=True)
         cur, _ = tracemalloc.get_traced_memory()
         sizes.append(cur / 1e6)
         print(f"  round {rnd + 1}: heap={cur / 1e6:.1f}MB RSS={rss_mb():.0f}MB threads={threading.active_count()} fds={open_fds()}")
@@ -453,6 +513,7 @@ SCENARIOS: Dict[str, Callable[[], None]] = {
     "failures": scenario_failures,
     "busy": scenario_busy,
     "cache": scenario_cache,
+    "leader": scenario_leader,
     "quota": scenario_quota,
     "throughput": scenario_throughput,
     "memory": scenario_memory_rounds,

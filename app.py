@@ -18,6 +18,7 @@ import hashlib
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode
@@ -199,21 +200,60 @@ def get_global_limiter(limit: int) -> pipeline.GlobalRateLimiter:
     return pipeline.GlobalRateLimiter(limit=limit, window_s=3600.0)
 
 
-@st.cache_data(ttl=60, show_spinner=False, max_entries=50)
-def github_rate_status(token_fp: str, _token: Optional[str]) -> Dict[str, Any]:
-    """GitHub quota for the sidebar; at most one API call per minute per token."""
-    try:
-        from github_client import GitHubClient
+class _RateStatusBoard:
+    """Non-blocking GitHub quota lookup for the sidebar.
 
-        client = GitHubClient(token=_token or None, timeout=5)
+    The sidebar is rendered on *every* rerun of *every* session, so it must never
+    wait on the network: a slow or unreachable GitHub (timeouts + retries) would
+    otherwise freeze page loads. Values are refreshed in a background thread at
+    most once per ``max_age_s`` per token; the sidebar shows the last known value.
+    """
+
+    def __init__(self, max_age_s: float = 60.0, max_tokens: int = 64) -> None:
+        self.max_age_s = max_age_s
+        self.max_tokens = max_tokens
+        self._lock = threading.Lock()
+        self._data: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._refreshing: set = set()
+
+    def get(self, token_fp: str, token: Optional[str]) -> Dict[str, Any]:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._data.get(token_fp)
+            stale = entry is None or now - entry[0] > self.max_age_s
+            start = stale and token_fp not in self._refreshing
+            if start:
+                self._refreshing.add(token_fp)
+        if start:
+            threading.Thread(target=self._refresh, args=(token_fp, token), daemon=True,
+                             name="issuelens-rate-status").start()
+        return dict(entry[1]) if entry else {}
+
+    def _refresh(self, token_fp: str, token: Optional[str]) -> None:
+        status: Dict[str, Any] = {}
         try:
-            return dict(client.get_rate_limit_status())
+            from github_client import GitHubClient
+
+            with GitHubClient(token=token or None, timeout=5, max_attempts=1) as client:
+                status = dict(client.get_rate_limit_status())
+        except Exception:
+            status = {}
         finally:
-            close = getattr(client, "close", None)
-            if callable(close):
-                close()
-    except Exception:
-        return {}
+            with self._lock:
+                self._refreshing.discard(token_fp)
+                self._data[token_fp] = (time.monotonic(), status)
+                while len(self._data) > self.max_tokens:  # user tokens: keep the board bounded
+                    self._data.pop(next(iter(self._data)))
+
+
+@st.cache_resource(show_spinner=False)
+def get_rate_board() -> _RateStatusBoard:
+    return _RateStatusBoard()
+
+
+def github_rate_status(token_fp: str, token: Optional[str]) -> Dict[str, Any]:
+    """GitHub quota for the sidebar (last known value; never blocks the page)."""
+    return get_rate_board().get(token_fp, token)
 
 
 def resolve_keys() -> Tuple[Optional[str], str, Optional[str]]:
@@ -266,6 +306,9 @@ def load_demo(key: str) -> None:
     set_share_params(bundle)
 
 
+_REFUNDED_ERROR_KINDS = frozenset({"network", "rate_limited", "github_error", "busy", "internal", "ai_error", "ai_quota"})
+
+
 def run_analysis(raw_input: str) -> None:
     """Analyze an issue with shared caching, per-session limits and live progress."""
     st.session_state.pop("last_error", None)
@@ -286,10 +329,23 @@ def run_analysis(raw_input: str) -> None:
         bool(SETTINGS.github_token) and github_token == SETTINGS.github_token
     )
 
+    # A rerun/stop request (user clicks something, closes the tab) is delivered as a
+    # BaseException from the next st.* call - here, the progress update inside the
+    # pipeline. Letting it escape would abort a computation that other sessions may be
+    # waiting on, after the AI quota was already spent. Defer it until we are done.
+    deferred_control: List[BaseException] = []
+
     with st.status(f"Analyzing {key}…", expanded=False) as status:
 
         def progress(msg: str) -> None:
-            status.update(label=md_escape(msg, 200))
+            if deferred_control:
+                return
+            try:
+                status.update(label=md_escape(msg, 200))
+            except Exception:
+                raise
+            except BaseException as exc:  # Streamlit StopException / RerunException
+                deferred_control.append(exc)
 
         def compute() -> AnalysisBundle:
             allowed, wait = pipeline.check_quota(timestamps, limit)
@@ -314,37 +370,49 @@ def run_analysis(raw_input: str) -> None:
                         "busy",
                         retry_after_s=gwait,
                     )
-            timestamps.append(time.time())
-            return pipeline.run_analysis(
-                key,
-                gemini_api_key=gemini_key,
-                github_token=github_token,
-                use_demo_fallback=True,
-                progress=progress,
-                model=SETTINGS.gemma_model,
-            )
+            stamp = time.time()
+            timestamps.append(stamp)
+            try:
+                return pipeline.run_analysis(
+                    key,
+                    gemini_api_key=gemini_key,
+                    github_token=github_token,
+                    use_demo_fallback=True,
+                    progress=progress,
+                    model=SETTINGS.gemma_model,
+                )
+            except PipelineError as err:
+                # Our own outage (GitHub down/rate-limited, AI busy, bug) must not use up the
+                # visitor's hourly allowance; bad input (not found, invalid key) still counts.
+                if err.kind in _REFUNDED_ERROR_KINDS and stamp in timestamps:
+                    timestamps.remove(stamp)
+                raise
 
         try:
             bundle, hit = cache.get_or_compute(cache_key, compute, is_cacheable=lambda b: bool(getattr(b, "cacheable", True)))
         except PipelineError as err:
             status.update(label="Analysis failed", state="error")
             st.session_state["last_error"] = err
-            return
+            bundle = None
         except Exception:
             logger.exception("Unexpected failure while analyzing %s", key)
             status.update(label="Analysis failed", state="error")
             st.session_state["last_error"] = PipelineError(
                 "Something unexpected went wrong while analyzing this issue.", "internal"
             )
-            return
-        status.update(
-            label=("Loaded from shared cache ⚡" if hit else f"Analysis ready in {bundle.elapsed_s:.1f}s"),
-            state="complete",
-        )
+            bundle = None
+        else:
+            status.update(
+                label=("Loaded from shared cache ⚡" if hit else f"Analysis ready in {bundle.elapsed_s:.1f}s"),
+                state="complete",
+            )
 
-    st.session_state["bundle"] = bundle
-    st.session_state["from_cache"] = hit
-    set_share_params(bundle)
+    if bundle is not None:
+        st.session_state["bundle"] = bundle
+        st.session_state["from_cache"] = hit
+        set_share_params(bundle)
+    if deferred_control:  # honour the rerun/stop now that the (shared) result is stored
+        raise deferred_control[0]
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +420,15 @@ def run_analysis(raw_input: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def render_sidebar() -> None:
+def render_usage(slot: Any) -> None:
+    timestamps = _session_list("analysis_times")
+    pipeline.check_quota(timestamps, SETTINGS.max_analyses_per_session_per_hour)
+    left = max(0, SETTINGS.max_analyses_per_session_per_hour - len(timestamps))
+    slot.caption(f"New analyses left this hour: **{left}/{SETTINGS.max_analyses_per_session_per_hour}**")
+
+
+def render_sidebar() -> Any:
+    """Render the sidebar; returns the placeholder for the usage counter."""
     with st.sidebar:
         st.markdown("### ⚙️ Engine")
         if SETTINGS.has_server_gemini_key:
@@ -388,10 +464,9 @@ def render_sidebar() -> None:
                 st.caption("Using **your** Gemini key for this session.")
 
         st.markdown("### 📊 Usage")
-        timestamps = _session_list("analysis_times")
-        pipeline.check_quota(timestamps, SETTINGS.max_analyses_per_session_per_hour)
-        left = max(0, SETTINGS.max_analyses_per_session_per_hour - len(timestamps))
-        st.caption(f"New analyses left this hour: **{left}/{SETTINGS.max_analyses_per_session_per_hour}**")
+        # Filled in by render_usage() at the end of the run, so the count includes
+        # an analysis started further down in this same run.
+        usage_slot = st.empty()
         st.caption("Cached issues and demo samples don't count.")
 
         _, _, token = resolve_keys()
@@ -402,7 +477,8 @@ def render_sidebar() -> None:
                 f"(resets {md_escape(status.get('reset_time', 'unknown'))})"
             )
         else:
-            st.caption("GitHub API quota: unavailable")
+            st.caption("GitHub API quota: checking…")
+    return usage_slot
 
 
 # ---------------------------------------------------------------------------
@@ -662,11 +738,16 @@ def _export_name(bundle: AnalysisBundle, ext: str) -> str:
 def render_export(bundle: AnalysisBundle) -> None:
     st.markdown("Download the full guide to keep it next to your code or paste it into a PR description.")
     md = pipeline.bundle_to_markdown(bundle)
+    # Deferred data (built only when clicked) keeps the files out of every session's
+    # media store on every rerun; on_click="ignore" avoids a full rerun per download.
     with st.container(horizontal=True, gap="small"):
-        st.download_button("⬇️ Markdown guide", md, file_name=_export_name(bundle, "md"), mime="text/markdown", key="dl_md")
         st.download_button(
-            "⬇️ JSON data", pipeline.bundle_to_json(bundle), file_name=_export_name(bundle, "json"),
-            mime="application/json", key="dl_json",
+            "⬇️ Markdown guide", lambda: md, file_name=_export_name(bundle, "md"), mime="text/markdown",
+            key="dl_md", on_click="ignore",
+        )
+        st.download_button(
+            "⬇️ JSON data", lambda: pipeline.bundle_to_json(bundle), file_name=_export_name(bundle, "json"),
+            mime="application/json", key="dl_json", on_click="ignore",
         )
     with st.expander("Preview Markdown"):
         st.code(md[:20000], language="markdown")
@@ -763,7 +844,7 @@ def take_query_action() -> Optional[Tuple[str, str]]:
 
 def main() -> None:
     query_action = take_query_action()
-    render_sidebar()
+    usage_slot = render_sidebar()
 
     st.title("🔎 IssueLens")
     st.markdown("Paste a GitHub issue and get a **beginner-friendly contributor guide**: what the issue means, "
@@ -817,6 +898,7 @@ def main() -> None:
                 st.caption("ℹ️ No Gemini key is configured on this server, so guides are built offline without AI.")
 
     render_footer()
+    render_usage(usage_slot)
 
 
 try:

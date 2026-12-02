@@ -102,6 +102,19 @@ supports **WebSockets**, which Streamlit needs.
   handles dozens of simultaneous users. 100–500 users *per day* is fine on any of the free options above;
   hundreds of users *at the same moment* need a bigger paid instance.
 
+**Measured** (fake GitHub + simulated 2–5 s AI, 4-CPU sandbox; scripts in `tests/load/`):
+
+| Test | Result |
+|---|---|
+| 200 concurrent analyses of 20 distinct issues | each issue computed **once**, AI calls capped at 4, all slots released, no leaked threads |
+| Same 200 requests again (cache warm) | served from cache (~4,800 req/s) |
+| 50 real browser sessions × 3 rounds | 50/50 succeeded every round, no server errors |
+| Server memory | ~61 MB idle, ~110 MB peak with 50 sessions, flat across rounds (no leak) |
+| Single page load | ~1.1 s |
+
+Rough ceiling for one 1 GB instance: memory fits about 200–300 *simultaneous* sessions, and CPU handles
+about 4 new visitors per second. Fresh AI analyses are limited by your Gemini quota (as an estimate, ~10k tokens each).
+
 ## Post-deploy checklist
 
 - [ ] `https://<your-app>/_stcore/health` returns `ok` (Render/Docker; on Community Cloud just load the page).
