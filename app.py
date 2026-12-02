@@ -427,6 +427,8 @@ def render_header(bundle: AnalysisBundle) -> None:
     for w in bundle.warnings:
         st.warning(md_escape(w, 500), icon="⚠️")
 
+    if bundle.model_name:
+        st.caption(f"🧠 Model: **{md_escape(bundle.model_name, 120)}**")
     cols = st.columns(4)
     cols[0].metric("Files indexed", f"{bundle.file_tree_size:,}" if bundle.file_tree_size else "—")
     cols[1].metric("Evidence files", len(bundle.evidence))
@@ -463,7 +465,7 @@ def render_overview(bundle: AnalysisBundle) -> None:
 def render_files(bundle: AnalysisBundle) -> None:
     if not bundle.evidence:
         st.info("No repository files matched this issue's keywords. Try the Roadmap tab, or browse the repository directly.")
-    for i, ev in enumerate(bundle.evidence):
+    for ev in bundle.evidence:
         path = str(ev.get("path", ""))
         conf = str(ev.get("confidence_type", "inferred")).lower()
         with st.container(border=True):

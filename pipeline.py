@@ -48,6 +48,15 @@ from github_client import (
 )
 from sample_data import SAMPLE_ISSUES
 
+try:  # labels added by newer engine/sample versions; keep working with older ones
+    from sample_data import DEMO_SAMPLE_LABEL
+except ImportError:  # pragma: no cover
+    DEMO_SAMPLE_LABEL = "Pre-computed demo sample (not a live Gemma analysis)"
+try:
+    from ai_engine import OFFLINE_SYNTHESIS_LABEL
+except ImportError:  # pragma: no cover
+    OFFLINE_SYNTHESIS_LABEL = ""
+
 logger = logging.getLogger("issuelens.pipeline")
 
 ProgressFn = Optional[Callable[[str], None]]
@@ -535,6 +544,15 @@ def _live_analysis(
         sem.release()
 
 
+def _mode_from_model_name(model_name: str, default: str) -> str:
+    """The engine labels canned/offline results via raw_model_name; never call those 'live'."""
+    if model_name and model_name == DEMO_SAMPLE_LABEL:
+        return "demo"
+    if model_name and OFFLINE_SYNTHESIS_LABEL and model_name == OFFLINE_SYNTHESIS_LABEL:
+        return "offline"
+    return default
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -664,13 +682,16 @@ def _run_live(
             analysis, model_name = _live_analysis(
                 gemini_api_key, model, repo, issue, evidence, readme, tree, tree_truncated
             )
-            mode = "live"
+            mode = _mode_from_model_name(model_name, "live")
+            if mode != "live":
+                cacheable = False
+                warnings.append("Gemma 4 did not return a live answer; showing a fallback guide instead.")
         except PipelineError as exc:
             if exc.kind in ("ai_quota", "ai_error", "busy") and ai_fallback_offline:
                 _emit(progress, "Gemma 4 unavailable - building an offline guide instead…")
                 warnings.append(f"{exc.user_message} Showing an offline guide built from the code evidence instead.")
                 analysis = _offline_analysis(repo, issue, evidence, readme, tree, reason="AI service unavailable")
-                model_name = "offline (deterministic)"
+                model_name = str(getattr(analysis, "raw_model_name", "") or "offline (deterministic)")
                 mode = "offline"
                 cacheable = False
             else:
@@ -680,7 +701,7 @@ def _run_live(
         analysis = _offline_analysis(
             repo, issue, evidence, readme, tree, reason="Offline deterministic mode (no Gemini API key configured)"
         )
-        model_name = "offline (deterministic)"
+        model_name = str(getattr(analysis, "raw_model_name", "") or "offline (deterministic)")
         mode = "offline"
 
     try:

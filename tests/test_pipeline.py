@@ -486,3 +486,15 @@ def test_check_quota_sliding_window():
     assert not allowed and 3500 <= wait <= 3501
     allowed, _ = pipeline.check_quota(ts, 3, now=100.0 + 3600.5)
     assert allowed and len(ts) == 2
+
+
+def test_engine_fallback_labels_are_not_reported_as_live(monkeypatch):
+    def labelled(self, repo_name, issue_meta, *a, **kw):
+        res = IssueAnalysisResult.model_validate(copy.deepcopy(SAMPLE_ISSUES["pallets/flask#5000"]["analysis"]))
+        res.raw_model_name = pipeline.OFFLINE_SYNTHESIS_LABEL or "x"
+        return res
+
+    monkeypatch.setattr(FakeEngine, "analyze_issue", labelled)
+    b = run()
+    if pipeline.OFFLINE_SYNTHESIS_LABEL:
+        assert b.mode == "offline" and b.cacheable is False
