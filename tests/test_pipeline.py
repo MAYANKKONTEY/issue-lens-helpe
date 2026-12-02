@@ -498,3 +498,13 @@ def test_engine_fallback_labels_are_not_reported_as_live(monkeypatch):
     b = run()
     if pipeline.OFFLINE_SYNTHESIS_LABEL:
         assert b.mode == "offline" and b.cacheable is False
+
+
+def test_files_named_in_issue_are_pinned_and_fetch_clients_closed():
+    FakeGitHub.issue_overrides = {"body": "Traceback:\n  File \"tests/test_parser.py\", line 2, in test_parse_widget"}
+    b = run(gemini_api_key=None)
+    assert b.evidence[0]["path"] == "tests/test_parser.py"
+    if "explicit_mention" in b.evidence[0]:
+        assert b.evidence[0]["explicit_mention"] is True
+    assert len(FakeGitHub.instances) >= 2, "evidence fetched with separate per-thread clients"
+    assert all(c.closed for c in FakeGitHub.instances)

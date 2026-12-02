@@ -410,7 +410,7 @@ def render_header(bundle: AnalysisBundle) -> None:
         st.caption(
             f"{md_escape(repo.get('full_name', ''))} · #{_to_int(issue.get('number'))} · "
             f"opened by @{md_escape(issue.get('author', 'unknown'), 60)} · "
-            f"{_to_int(issue.get('comments_count'))} comments · "
+            f"{_to_int(issue.get('comments_count'))} comment{'' if _to_int(issue.get('comments_count')) == 1 else 's'} · "
             f"⭐ {_to_int(repo.get('stars')):,} · {md_escape(repo.get('language', ''), 40)}"
         )
         with st.container(horizontal=True, gap="small"):
@@ -473,10 +473,23 @@ def render_files(bundle: AnalysisBundle) -> None:
                 st.badge("Verified" if conf == "verified" else "Inferred",
                          color="green" if conf == "verified" else "violet",
                          icon="✅" if conf == "verified" else "🔮")
+                if ev.get("explicit_mention"):
+                    st.badge("Named in the issue", icon="📌", color="blue")
                 st.markdown(f"**{md_escape(path, 300)}**")
             why = ev.get("why_relevant") or ev.get("why_related")
             if why:
                 st.caption(md_escape(why, 500))
+            verified_kw = [str(k) for k in as_list(ev.get("verified_keywords")) if str(k).strip()][:6]
+            match_lines = [_to_int(n) for n in as_list(ev.get("match_lines")) if _to_int(n) > 0][:8]
+            if verified_kw or match_lines:
+                parts = []
+                if verified_kw:
+                    parts.append("found " + ", ".join(code_span(k, 60) for k in verified_kw))
+                if match_lines:
+                    parts.append("on line" + ("s " if len(match_lines) > 1 else " ") + ", ".join(map(str, match_lines)))
+                st.caption("🔎 " + " ".join(parts))
+            if ev.get("fetch_error"):
+                st.caption("⚠️ The file's content could not be fetched, so this match is based on its path only.")
             has_lines = bool(ev.get("has_content", True))
             start, end = ev.get("start_line"), ev.get("end_line")
             url = safe_url(ev.get("url"))

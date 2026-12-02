@@ -3,9 +3,9 @@
 # Lower bounds = oldest versions with the APIs we use; upper bounds = next major
 # version, so a breaking release can't silently take the public app down.
 
-# st.badge, st.container(border=True), st.query_params and streamlit.testing AppTest
-# are all available from 1.44.
-streamlit>=1.44.0,<2.0.0
+# st.badge, st.container(border=True, horizontal=True), st.query_params and streamlit.testing AppTest
+# plus button width/icon are all available from 1.50 (verified).
+streamlit>=1.50.0,<2.0.0
 # Google Gen AI SDK (Gemini / Gemma models)
 google-genai>=2.0.0,<4.0.0
 pydantic>=2.7.0,<3.0.0

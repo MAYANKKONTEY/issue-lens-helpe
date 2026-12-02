@@ -278,6 +278,41 @@ def _close(client: Any) -> None:
         pass
 
 
+class _ThreadLocalFetcher:
+    """File-content fetcher that is safe to call from several threads.
+
+    Each thread lazily gets its own ``GitHubClient`` (they are not thread-safe);
+    all of them are closed by :meth:`close`.
+    """
+
+    def __init__(self, token: Optional[str]) -> None:
+        self._token = token or None
+        self._local = threading.local()
+        self._clients: List[Any] = []
+        self._lock = threading.Lock()
+
+    def _client(self) -> Any:
+        client = getattr(self._local, "client", None)
+        if client is None:
+            client = GitHubClient(token=self._token)
+            self._local.client = client
+            with self._lock:
+                self._clients.append(client)
+        return client
+
+    def get_file_content(self, owner: str, repo: str, path: str, ref: Optional[str] = None,
+                         branch: Optional[str] = None) -> Optional[str]:
+        return self._client().fetch_file_content(owner, repo, path, ref=ref, branch=branch)
+
+    fetch_file_content = get_file_content
+
+    def close(self) -> None:
+        with self._lock:
+            clients, self._clients = self._clients, []
+        for c in clients:
+            _close(c)
+
+
 def _fmt_wait(seconds: Optional[int]) -> str:
     if not seconds or seconds <= 0:
         return "a few minutes"
@@ -662,11 +697,28 @@ def _run_live(
 
         _emit(progress, "Ranking relevant files…")
         keywords = analyzer.extract_keywords(issue["title"], issue["body"], issue["labels"])
-        ranked = analyzer.rank_relevant_files(tree, keywords, top_n=TOP_FILES) if tree else []
+        ranked: List[Dict[str, Any]] = []
+        if tree:
+            rank_kwargs: Dict[str, Any] = {"top_n": TOP_FILES}
+            if _accepts_kwarg(analyzer.rank_relevant_files, "issue_text"):
+                # files named in the issue / stack traces are pinned to the top
+                rank_kwargs["issue_text"] = f"{issue['title']}\n{issue['body']}"
+            ranked = analyzer.rank_relevant_files(tree, keywords, **rank_kwargs)
 
         _emit(progress, f"Extracting code evidence from {len(ranked)} file(s)…")
         try:
-            raw_evidence = analyzer.build_repository_evidence(client, owner, repo_name, branch, ranked, keywords)
+            ev_kwargs: Dict[str, Any] = {}
+            if _accepts_kwarg(analyzer.build_repository_evidence, "default_branch"):
+                ev_kwargs = {"default_branch": branch, "max_files": TOP_FILES}
+            # The analyzer may fetch files from worker threads; GitHubClient is not
+            # thread-safe, so give it a fetcher that uses one client per thread.
+            fetcher = _ThreadLocalFetcher(github_token)
+            try:
+                raw_evidence = analyzer.build_repository_evidence(
+                    fetcher, owner, repo_name, branch, ranked, keywords, **ev_kwargs
+                )
+            finally:
+                fetcher.close()
         except Exception:
             logger.warning("Evidence extraction failed for %s", key, exc_info=True)
             raw_evidence = []

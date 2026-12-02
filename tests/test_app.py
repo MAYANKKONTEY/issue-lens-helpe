@@ -45,7 +45,9 @@ def malicious_bundle(key: str = "evil/repo#13") -> pipeline.AnalysisBundle:
     b.issue = dict(b.issue, title=f"Crash {XSS}", author=XSS, labels=[XSS, "bug"],
                    html_url="javascript:alert(1)")
     b.repo = dict(b.repo, full_name=f"evil/{XSS}", language=XSS, html_url="https://evil.example.com")
-    b.evidence = [dict(e, path=f"src/{XSS}.py", why_relevant=XSS, url="javascript:alert(2)") for e in b.evidence]
+    b.evidence = [dict(e, path=f"src/{XSS}.py", why_relevant=XSS, url="javascript:alert(2)",
+                       explicit_mention=True, verified_keywords=["parse_widget"], match_lines=[3, 4],
+                       fetch_error="HTTPError") for e in b.evidence]
     b.analysis = b.analysis.model_copy(update={
         "issue_summary": f"Summary {XSS}",
         "beginner_explanation": XSS,
@@ -176,6 +178,10 @@ def test_malicious_content_is_escaped(monkeypatch):
         assert "<img" not in v, v
     # escaped title still visible to the user
     assert any("Crash" in v for v in all_text_values(at))
+    texts = all_text_values(at)
+    assert any("Named in the issue" in v for v in texts)
+    assert any("parse_widget" in v and "3, 4" in v for v in texts)
+    assert any("could not be fetched" in v for v in texts)
     # unsafe URLs must not become link buttons
     for url in link_urls(at):
         assert url.startswith("https://github.com/"), url
