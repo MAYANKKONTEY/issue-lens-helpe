@@ -1,5 +1,13 @@
-streamlit>=1.35.0
-google-genai>=2.0.0
-pydantic>=2.7.0
-requests>=2.31.0
-python-dotenv>=1.0.0
+# Runtime dependencies for IssueLens (installed by Streamlit Community Cloud,
+# Render, Hugging Face Spaces and the Dockerfile).
+# Lower bounds = oldest versions with the APIs we use; upper bounds = next major
+# version, so a breaking release can't silently take the public app down.
+
+# st.badge, st.container(border=True), st.query_params and streamlit.testing AppTest
+# are all available from 1.44.
+streamlit>=1.44.0,<2.0.0
+# Google Gen AI SDK (Gemini / Gemma models)
+google-genai>=2.0.0,<4.0.0
+pydantic>=2.7.0,<3.0.0
+requests>=2.31.0,<3.0.0
+python-dotenv>=1.0.0,<2.0.0

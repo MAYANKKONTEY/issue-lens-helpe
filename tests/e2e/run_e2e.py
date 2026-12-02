@@ -127,7 +127,7 @@ def main() -> int:
                 page.screenshot(path=str(shots / "01_home.png"), full_page=True)
 
             # 2. Live (fake GitHub) issue, offline AI
-            analyze(f"https://github.com/acme/widgets/issues/1")
+            analyze("https://github.com/acme/widgets/issues/1")
             page.wait_for_timeout(1500)
             wait_idle(1.0)
             txt = app_text()

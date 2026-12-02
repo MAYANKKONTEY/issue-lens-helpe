@@ -1,0 +1,8 @@
+# Development / CI dependencies. Install with:  pip install -r requirements-dev.txt
+-r requirements.txt
+
+pytest>=8.0,<10.0
+ruff>=0.6,<1.0
+
+# Only needed for scripts/generate_code_pdf.py (builds docs/*.pdf); not used by the app.
+fpdf2>=2.7,<3.0

@@ -1,0 +1,28 @@
+# Streamlit configuration for IssueLens (safe to commit - contains no secrets).
+# The port is intentionally NOT set here: Docker / Render / Railway / Cloud Run
+# pass it via --server.port=$PORT.
+
+[server]
+headless = true
+runOnSave = false
+# The app never accepts file uploads; keep the limit tiny (MB).
+maxUploadSize = 1
+enableXsrfProtection = true
+enableCORS = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = false
+
+[runner]
+fastReruns = true
+
+[theme]
+base = "dark"
+primaryColor = "#2f81f7"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#161b22"
+textColor = "#e6edf3"

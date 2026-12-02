@@ -1,0 +1,32 @@
+# Render Blueprint - https://render.com/docs/blueprint-spec
+# Render dashboard -> New -> Blueprint -> pick this repo. You'll be prompted for
+# the secrets marked `sync: false` (they are never stored in git).
+services:
+  - type: web
+    name: issuelens
+    runtime: docker
+    plan: free            # free spins down when idle; "starter" (paid) stays always on
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      # --- secrets: entered in the Render dashboard, not committed ---
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      # --- non-secret settings (defaults; edit freely) ---
+      - key: GEMMA_MODEL
+        value: gemma-4-26b-a4b-it
+      - key: CACHE_TTL_SECONDS
+        value: "3600"
+      - key: MAX_ANALYSES_PER_SESSION_PER_HOUR
+        value: "10"
+      - key: MAX_CONCURRENT_AI_CALLS
+        value: "4"
+      - key: ALLOW_USER_KEYS
+        value: "true"
+      - key: DEBUG
+        value: "0"

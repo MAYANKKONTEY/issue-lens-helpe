@@ -1,0 +1,47 @@
+# Keep the image small and free of secrets: only the app code + .streamlit/config.toml ship.
+.git
+.github
+.gitignore
+.dockerignore
+Dockerfile
+render.yaml
+Makefile
+DEPLOY.md
+README.md
+LICENSE
+*.md
+
+# Secrets - never bake these into an image
+.env
+.env.*
+*.env
+.streamlit/secrets.toml
+.streamlit/credentials.toml
+*.key
+*.pem
+*.token
+
+# Not needed at runtime
+docs/
+tests/
+scripts/
+*.pdf
+requirements-dev.txt
+pyproject.toml
+
+# Python / tooling artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.log
+venv/
+.venv/
+env/
+.vscode/
+.idea/
+.DS_Store

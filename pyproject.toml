@@ -1,0 +1,28 @@
+# Tool configuration only (IssueLens is an app, not an installable package).
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+# pycodestyle errors/warnings, pyflakes, flake8-bugbear
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # line length - long prompt strings / HTML in the UI are intentional
+    "E741",  # ambiguous variable name `l` - style only
+    "B904",  # `raise ... from err` inside except - style; tracebacks are still chained implicitly
+    "B008",  # function call in default argument - common/harmless with Streamlit/pydantic
+    "B905",  # zip() without strict= - optional hardening, too noisy to gate on
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The test module imports public symbols to assert they stay importable.
+"tests/**" = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore::DeprecationWarning:google.*",
+]

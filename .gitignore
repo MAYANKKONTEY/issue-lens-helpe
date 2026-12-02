@@ -48,3 +48,15 @@ env/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Tooling caches / reports
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.log
+
+# Keep Streamlit config (no secrets) under version control
+!.streamlit/config.toml

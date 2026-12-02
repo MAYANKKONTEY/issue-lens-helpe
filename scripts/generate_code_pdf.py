@@ -4,7 +4,6 @@ Uses fpdf2 to compile all source files, schemas, architecture diagrams, and test
 """
 
 import os
-import sys
 from datetime import datetime
 from fpdf import FPDF
 
