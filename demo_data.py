@@ -1,10 +1,14 @@
 """Demo Data Module for IssueLens.
 
-Provides offline fallback and demonstration fixtures for live presentations,
-ensuring the application is fully functional even when offline or GitHub rate limits apply.
+Provides offline demonstration fixtures so the application stays usable when offline or when GitHub
+rate limits apply. Everything here is a PRE-COMPUTED DEMO SAMPLE: repository paths are real, but the
+issue text and code excerpts are illustrative and are not verified against the current upstream code,
+so no file is labelled 'verified'.
 """
 
 from typing import List
+
+from sample_data import DEMO_SAMPLE_LABEL
 from github_client import IssueData, RepoMetadata, FileSnippet
 from ai_engine import (
     IssueAnalysisResult,
@@ -63,7 +67,7 @@ def get_demo_issue_data() -> IssueData:
 
 
 def get_demo_snippets() -> List[FileSnippet]:
-    """Return verified repository code snippets for psf/requests#6027."""
+    """Return illustrative (demo) repository code snippets for psf/requests#6027."""
     snippet_content = (
         " 280 |     def rebuild_proxies(self, prepared_request, proxies):\n"
         " 281 |         \"\"\"This method re-evaluates the proxy configuration by\n"
@@ -111,7 +115,7 @@ def get_demo_snippets() -> List[FileSnippet]:
 
 
 def get_demo_analysis() -> IssueAnalysisResult:
-    """Return complete, grounded IssueAnalysisResult for psf/requests#6027."""
+    """Return the pre-computed demo IssueAnalysisResult for psf/requests#6027 (clearly labelled as a demo)."""
     return IssueAnalysisResult(
         issue_title="Proxy authentication bug",
         issue_summary=(
@@ -127,15 +131,16 @@ def get_demo_analysis() -> IssueAnalysisResult:
             "with a 407 error. The fix ensures Requests keeps your toll ticket as long as you're using the same proxy tunnel."
         ),
         what_is_known=(
-            "- Issue reported by maintainer @sigmavirus24 in psf/requests #6027.\n"
+            "- Demo issue for psf/requests #6027 (illustrative issue text).\n"
             "- Triggered when following a 302 redirect through an authenticated HTTP proxy.\n"
             "- Server returns HTTP 407 (Proxy Authentication Required) on the redirected hop."
         ),
         what_is_observed_in_code=(
-            "- In `src/requests/sessions.py` line 289-290, `rebuild_proxies` checks `should_strip_auth(url)` "
-            "and deletes `Proxy-Authorization`.\n"
-            "- `should_strip_auth` was designed for origin `Authorization` headers, not proxy tunnel credentials.\n"
-            "- `src/requests/adapters.py` lines 414-418 builds the initial `Proxy-Authorization` header."
+            "Illustrative excerpts (not verified against current upstream code):\n"
+            "- The `src/requests/sessions.py` excerpt shows `rebuild_proxies` deleting `Proxy-Authorization` "
+            "when `should_strip_auth(url)` is true.\n"
+            "- `should_strip_auth` is intended for origin `Authorization` headers, not proxy tunnel credentials.\n"
+            "- The `src/requests/adapters.py` excerpt shows `proxy_headers` building the initial `Proxy-Authorization` header."
         ),
         what_is_hypothesis=(
             "- Hypothesis 1: `should_strip_auth` incorrectly treats proxy tunnel credentials as origin credentials.\n"
@@ -153,8 +158,8 @@ def get_demo_analysis() -> IssueAnalysisResult:
         relevant_files=[
             FileEvidenceItem(
                 file_path="src/requests/sessions.py",
-                confidence_type="verified",
-                relationship="VERIFIED",
+                confidence_type="inferred",
+                relationship="INFERRED",
                 why_relevant="Contains rebuild_proxies logic where Proxy-Authorization is stripped during redirect handling.",
                 why_related="Contains rebuild_proxies logic where Proxy-Authorization is stripped during redirect handling.",
                 code_snippet_reference="Lines 280-291: rebuild_proxies method",
@@ -166,8 +171,8 @@ def get_demo_analysis() -> IssueAnalysisResult:
             ),
             FileEvidenceItem(
                 file_path="src/requests/adapters.py",
-                confidence_type="verified",
-                relationship="VERIFIED",
+                confidence_type="inferred",
+                relationship="INFERRED",
                 why_relevant="Defines proxy_headers which creates the initial Proxy-Authorization credentials.",
                 why_related="Defines proxy_headers which creates the initial Proxy-Authorization credentials.",
                 code_snippet_reference="Lines 410-418: proxy_headers method",
@@ -179,16 +184,12 @@ def get_demo_analysis() -> IssueAnalysisResult:
             ),
             FileEvidenceItem(
                 file_path="tests/test_requests.py",
-                confidence_type="verified",
-                relationship="VERIFIED",
-                why_relevant="Test suite containing session redirect and proxy test cases.",
-                why_related="Test suite containing session redirect and proxy test cases.",
-                code_snippet_reference="test_redirect_strips_auth test function",
-                code_snippet=(
-                    " 501 | def test_proxy_auth_preserved_on_redirect():\n"
-                    " 502 |     session = requests.Session()\n"
-                    " 503 |     # Test redirect preserving proxy authentication"
-                ),
+                confidence_type="inferred",
+                relationship="INFERRED",
+                why_relevant="Likely location of session redirect and proxy tests (matched by path; not inspected).",
+                why_related="Likely location of session redirect and proxy tests (matched by path; not inspected).",
+                code_snippet_reference="Not inspected",
+                code_snippet="",
             ),
         ],
         investigation_steps=[
@@ -287,8 +288,9 @@ def get_demo_analysis() -> IssueAnalysisResult:
             ),
         ],
         confidence_and_limitations=(
-            "High confidence (95%). The root cause is directly localized to lines 289-290 in `src/requests/sessions.py`. "
+            "PRE-COMPUTED DEMO SAMPLE: prepared in advance, not a live Gemma analysis. Code excerpts are illustrative "
+            "and were not verified against the current upstream code. "
             "Limitation: Edge cases where proxy tunneling (CONNECT) vs standard forward proxying differ should be verified against urllib3."
         ),
-        raw_model_name="gemma-4-26b-a4b-it",
+        raw_model_name=DEMO_SAMPLE_LABEL,
     )

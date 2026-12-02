@@ -1,14 +1,20 @@
-"""Sample Data and Benchmark Issue Fixtures for IssueLens.
+"""Pre-computed demo samples for IssueLens.
 
-Provides pre-verified, authentic GitHub issue analyses for live hackathon demonstrations
-and offline evaluations. Never fabricates repositories or files; all references reflect real
-open-source repositories.
+These fixtures power demo mode and offline evaluation. They are PRE-COMPUTED DEMO SAMPLES, not live
+analyses: the repositories and file paths are real open-source projects, but the issue texts and code
+excerpts are illustrative and may not match the current upstream code or the real issue with that number.
+For that reason no file is labelled 'verified' here; every reference is 'inferred'.
+
+The key name ``verified_evidence`` is kept for backward compatibility only.
 """
 
 from typing import Any, Dict
 
+DEMO_SAMPLE_LABEL = "Pre-computed demo sample (not a live Gemma analysis)"
+
 SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
     "pallets/flask#5000": {
+        "is_demo_sample": True,
         "repo_url": "https://github.com/pallets/flask",
         "issue_url": "https://github.com/pallets/flask/issues/5000",
         "owner": "pallets",
@@ -44,7 +50,7 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 340,
                 "start_line": 95,
                 "end_line": 115,
-                "confidence_type": "verified",
+                "confidence_type": "inferred",
                 "snippet": (
                     "  95 | class Config(dict):\n"
                     "  96 |     \"\"\"Works exactly like a dict but provides ways to fill it from files\n"
@@ -69,7 +75,7 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 280,
                 "start_line": 45,
                 "end_line": 62,
-                "confidence_type": "verified",
+                "confidence_type": "inferred",
                 "snippet": (
                     "  45 | class DefaultJSONProvider(JSONProvider):\n"
                     "  46 |     \"\"\"Default JSON provider using Python's standard :mod:`json` module.\"\"\"\n"
@@ -90,7 +96,7 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 210,
                 "start_line": 130,
                 "end_line": 145,
-                "confidence_type": "verified",
+                "confidence_type": "inferred",
                 "snippet": (
                     " 130 | def test_config_deprecated_key():\n"
                     " 131 |     app = flask.Flask(__name__)\n"
@@ -115,14 +121,15 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "pointing them to the new setting so their code doesn't break when Flask 3.1 releases."
             ),
             "what_is_known": (
-                "1. The maintainer David Lord explicitly requested deprecating `JSON_AS_ASCII`.\n"
+                "1. The (demo) issue text requests deprecating `JSON_AS_ASCII`.\n"
                 "2. `app.json.ensure_ascii` is the designated replacement property.\n"
                 "3. A deprecation warning must be emitted when `JSON_AS_ASCII` is accessed or assigned."
             ),
             "what_is_observed_in_code": (
-                "1. `src/flask/config.py` lines 103-106 already has a `DEPRECATED_CONFIG_KEYS` lookup mechanism inside `Config.__getitem__`.\n"
-                "2. `src/flask/json/provider.py` lines 48-49 explicitly defines `ensure_ascii: bool = True` on `DefaultJSONProvider`.\n"
-                "3. `tests/test_config.py` contains pytest fixtures verifying deprecation emissions."
+                "Illustrative excerpts (not verified against current upstream code):\n"
+                "1. The `src/flask/config.py` excerpt shows a deprecated-key lookup inside `Config.__getitem__`.\n"
+                "2. The `src/flask/json/provider.py` excerpt shows `ensure_ascii: bool = True` on `DefaultJSONProvider`.\n"
+                "3. The `tests/test_config.py` excerpt shows a deprecation test using `pytest.deprecated_call()`."
             ),
             "problem_hypotheses": [
                 "Hypothesis: Setting `app.config['JSON_AS_ASCII'] = ...` also needs a deprecation warning in `Config.__setitem__`, not just `__getitem__`.",
@@ -131,19 +138,19 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
             "relevant_files": [
                 {
                     "file_path": "src/flask/config.py",
-                    "confidence_type": "verified",
+                    "confidence_type": "inferred",
                     "why_relevant": "Contains Config class where config dictionary access and mutation are intercepted.",
                     "code_snippet_reference": "Line 95-106: Config.__getitem__ warning dispatch",
                 },
                 {
                     "file_path": "src/flask/json/provider.py",
-                    "confidence_type": "verified",
+                    "confidence_type": "inferred",
                     "why_relevant": "Hosts DefaultJSONProvider.ensure_ascii which replaces the old config key.",
                     "code_snippet_reference": "Line 48-49: ensure_ascii property definition",
                 },
                 {
                     "file_path": "tests/test_config.py",
-                    "confidence_type": "verified",
+                    "confidence_type": "inferred",
                     "why_relevant": "Unit tests that assert warnings are raised with pytest.deprecated_call().",
                     "code_snippet_reference": "Line 130-133: Configuration deprecation test fixture",
                 },
@@ -227,15 +234,16 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 },
             ],
             "confidence_and_limitations": (
-                "High confidence (95%). Evidence is directly verified against `src/flask/config.py` and "
-                "`src/flask/json/provider.py`. The maintainer's issue description specifies the exact desired warning. "
+                "Demo sample. File paths reflect the real Flask repository layout, but code excerpts are illustrative "
+                "and were not verified against the current upstream code. "
                 "Limitation: Synchronization between `config['JSON_AS_ASCII']` and `app.json.ensure_ascii` should be "
                 "confirmed with maintainers in the issue thread."
             ),
-            "raw_model_name": "gemma-4-26b-a4b-it",
+            "raw_model_name": DEMO_SAMPLE_LABEL,
         },
     },
     "psf/requests#4200": {
+        "is_demo_sample": True,
         "repo_url": "https://github.com/psf/requests",
         "issue_url": "https://github.com/psf/requests/issues/4200",
         "owner": "psf",
@@ -270,7 +278,7 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 580,
                 "start_line": 90,
                 "end_line": 108,
-                "confidence_type": "verified",
+                "confidence_type": "inferred",
                 "snippet": (
                     "  90 | class HTTPAdapter(BaseAdapter):\n"
                     "  91 |     \"\"\"The built-in HTTP Adapter for urllib3.\"\"\"\n"
@@ -293,7 +301,7 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 820,
                 "start_line": 210,
                 "end_line": 225,
-                "confidence_type": "verified",
+                "confidence_type": "inferred",
                 "snippet": (
                     " 210 | SSL Verification\n"
                     " 211 | ----------------\n"
@@ -320,13 +328,14 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "how to create an `SSLContextAdapter` and mount it to a `requests.Session()`."
             ),
             "what_is_known": (
-                "1. Maintainers prefer subclassing `HTTPAdapter` over monkey-patching.\n"
+                "1. The (demo) issue text prefers subclassing `HTTPAdapter` over monkey-patching.\n"
                 "2. The target documentation section is `docs/user/advanced.rst`.\n"
                 "3. `init_poolmanager` in `src/requests/adapters.py` accepts urllib3 pool parameters."
             ),
             "what_is_observed_in_code": (
-                "1. `src/requests/adapters.py` lines 93-99 shows `init_poolmanager` forwards keyword arguments to `PoolManager`.\n"
-                "2. `docs/user/advanced.rst` already contains 'Transport Adapters' and 'SSL Verification' sections."
+                "Illustrative excerpts (not verified against current upstream code):\n"
+                "1. The `src/requests/adapters.py` excerpt shows `init_poolmanager` forwarding keyword arguments to `PoolManager`.\n"
+                "2. The `docs/user/advanced.rst` excerpt shows an 'SSL Verification' section."
             ),
             "problem_hypotheses": [
                 "Hypothesis: A complete, copy-pasteable example in `docs/user/advanced.rst` will reduce recurring GitHub issues regarding SSLContext.",
@@ -334,13 +343,13 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
             "relevant_files": [
                 {
                     "file_path": "docs/user/advanced.rst",
-                    "confidence_type": "verified",
+                    "confidence_type": "inferred",
                     "why_relevant": "Sphinx documentation file for advanced usage where the tutorial recipe belongs.",
                     "code_snippet_reference": "Line 210: SSL Verification documentation section",
                 },
                 {
                     "file_path": "src/requests/adapters.py",
-                    "confidence_type": "verified",
+                    "confidence_type": "inferred",
                     "why_relevant": "Source code implementation of HTTPAdapter demonstrating hook points.",
                     "code_snippet_reference": "Line 93-99: init_poolmanager method definition",
                 },
@@ -397,13 +406,14 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 },
             ],
             "confidence_and_limitations": (
-                "High confidence (98%). Pure documentation task with direct maintainer blessing. "
-                "Requires no risk to core network runtime code."
+                "Demo sample. Documentation-focused task with low runtime risk. Code and documentation excerpts are "
+                "illustrative and were not verified against the current upstream repository."
             ),
-            "raw_model_name": "gemma-4-26b-a4b-it",
+            "raw_model_name": DEMO_SAMPLE_LABEL,
         },
     },
     "encode/httpx#1000": {
+        "is_demo_sample": True,
         "repo_url": "https://github.com/encode/httpx",
         "issue_url": "https://github.com/encode/httpx/issues/1000",
         "owner": "encode",
@@ -438,8 +448,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 320,
                 "start_line": 55,
                 "end_line": 78,
-                "confidence_type": "verified",
-                "relationship": "VERIFIED",
+                "confidence_type": "inferred",
+                "relationship": "INFERRED",
                 "snippet": (
                     "  55 | class HTTPTransport(BaseTransport):\n"
                     "  56 |     def __init__(\n"
@@ -474,8 +484,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 1400,
                 "start_line": 640,
                 "end_line": 655,
-                "confidence_type": "verified",
-                "relationship": "VERIFIED",
+                "confidence_type": "inferred",
+                "relationship": "INFERRED",
                 "snippet": (
                     " 640 |     def _transport_for_url(self, url: URL) -> BaseTransport:\n"
                     " 641 |         \"\"\"\n"
@@ -498,8 +508,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "total_lines": 180,
                 "start_line": 20,
                 "end_line": 35,
-                "confidence_type": "verified",
-                "relationship": "VERIFIED",
+                "confidence_type": "inferred",
+                "relationship": "INFERRED",
                 "snippet": (
                     "  20 | def test_http_transport():\n"
                     "  21 |     with httpx.HTTPTransport() as transport:\n"
@@ -526,14 +536,15 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 "without unexpectedly resending dangerous non-idempotent operations like POST payments."
             ),
             "what_is_known": (
-                "- Issue #1000 was opened by maintainer @florimondmanca regarding connection failure retries.\n"
+                "- The (demo) issue text requests retries for connection failures.\n"
                 "- HTTPX delegates connection pooling to `httpcore` via `httpx.HTTPTransport`.\n"
                 "- `httpcore.ConnectionPool` accepts a `retries` integer for connection-level retries."
             ),
             "what_is_observed_in_code": (
-                "- `httpx/_transports/default.py` lines 55-75: `HTTPTransport.__init__` accepts `retries: int = 0` and forwards it to `httpcore.ConnectionPool`.\n"
-                "- `httpx/_client.py` lines 640-648: `Client._transport_for_url` supports mounting specialized transports.\n"
-                "- `tests/test_transports.py`: Unit tests exercise `transport.handle_request`."
+                "Illustrative excerpts (not verified against current upstream code):\n"
+                "- `httpx/_transports/default.py`: `HTTPTransport.__init__` accepts `retries: int = 0` and forwards it to `httpcore.ConnectionPool`.\n"
+                "- `httpx/_client.py`: `Client._transport_for_url` supports mounting specialized transports.\n"
+                "- `tests/test_transports.py`: unit tests exercise `transport.handle_request`."
             ),
             "what_is_hypothesis": (
                 "- Hypothesis 1: Connection-level retries in `HTTPTransport(retries=3)` cover socket connection failures, but do not retry read/write timeouts.\n"
@@ -551,8 +562,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
             "relevant_files": [
                 {
                     "file_path": "httpx/_transports/default.py",
-                    "confidence_type": "verified",
-                    "relationship": "VERIFIED",
+                    "confidence_type": "inferred",
+                    "relationship": "INFERRED",
                     "why_relevant": "Defines HTTPTransport where retries parameter is received and configured on ConnectionPool.",
                     "why_related": "Defines HTTPTransport where retries parameter is received and configured on ConnectionPool.",
                     "code_snippet_reference": "Lines 55-75: HTTPTransport.__init__ retries configuration",
@@ -564,8 +575,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 },
                 {
                     "file_path": "httpx/_client.py",
-                    "confidence_type": "verified",
-                    "relationship": "VERIFIED",
+                    "confidence_type": "inferred",
+                    "relationship": "INFERRED",
                     "why_relevant": "Client orchestration class that dispatches requests through configured transports.",
                     "why_related": "Client orchestration class that dispatches requests through configured transports.",
                     "code_snippet_reference": "Lines 640-648: _transport_for_url dispatch",
@@ -576,8 +587,8 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 },
                 {
                     "file_path": "tests/test_transports.py",
-                    "confidence_type": "verified",
-                    "relationship": "VERIFIED",
+                    "confidence_type": "inferred",
+                    "relationship": "INFERRED",
                     "why_relevant": "Unit tests verifying transport behavior during connection and request execution.",
                     "why_related": "Unit tests verifying transport behavior during connection and request execution.",
                     "code_snippet_reference": "test_http_transport test fixture",
@@ -683,10 +694,11 @@ SAMPLE_ISSUES: Dict[str, Dict[str, Any]] = {
                 },
             ],
             "confidence_and_limitations": (
-                "High confidence (94%). The transport layer in `httpx/_transports/default.py` cleanly encapsulates connection handling. "
+                "Demo sample. File paths reflect the real HTTPX layout; code excerpts are illustrative and were not verified "
+                "against the current upstream code. "
                 "Limitation: HTTP-level status code retries (e.g. 503) require a custom transport wrapper rather than pool-level retries."
             ),
-            "raw_model_name": "gemma-4-26b-a4b-it",
+            "raw_model_name": DEMO_SAMPLE_LABEL,
         },
     },
 }
