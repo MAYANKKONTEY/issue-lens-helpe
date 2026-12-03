@@ -7,6 +7,9 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.50%2B-red.svg)](https://streamlit.io/)
 
+### ▶️ [Open IssueLens in your browser](https://mayankkontey.github.io/issue-lens-helpe/)
+No install and no sign-up: it runs entirely in your browser. Add your own free Gemini key in the sidebar for AI guides.
+
 IssueLens helps first-time open-source contributors understand an issue, find the files that matter, and prepare a pull request, without guessing or making up file names.
 
 > **Analogy:** a generic chatbot is a tour guide who has never visited the city. IssueLens walks the actual streets first (the repository on GitHub), takes photos (line-numbered code snippets), and only then gives directions, labelling which directions are confirmed and which are educated guesses.
@@ -86,11 +89,16 @@ All other settings (cache TTL, per-user limits, AI concurrency) are documented i
 
 ## Deploy it for everyone (24/7)
 
-See **[DEPLOY.md](DEPLOY.md)** for step-by-step guides:
+See **[DEPLOY.md](DEPLOY.md)** for step-by-step guides. There are two flavours:
+- **Server version** (full app, shared cache, your server's Gemini key).
+- **In-browser version** on GitHub Pages (`.github/workflows/pages.yml`): free, never sleeps, visitors bring their own key.
+
+Hosting options:
 - **Streamlit Community Cloud** (free, easiest).
 - **Render**, using the included `render.yaml`.
 - **Docker**, anywhere.
 - **Hugging Face Spaces**.
+- **GitHub Pages** (in-browser build, `scripts/build_web.py`).
 
 **Built for 100–500 users on a single instance:**
 - **Shared result cache:** popular issues are computed once and served instantly to everyone. Concurrent requests for the same issue share one computation.
@@ -116,6 +124,7 @@ ruff check .
 
 ```bash
 python tests/e2e/run_e2e.py  # real-browser end-to-end test against a fake GitHub server (needs Playwright)
+python tests/e2e/run_web_e2e.py  # boots the in-browser (GitHub Pages) build in Chromium
 ```
 
 CI (`.github/workflows/ci.yml`) runs lint, tests on Python 3.10–3.13, a server smoke test, and a Docker build on every push.

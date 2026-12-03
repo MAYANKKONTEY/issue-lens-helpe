@@ -60,3 +60,4 @@ htmlcov/
 
 # Keep Streamlit config (no secrets) under version control
 !.streamlit/config.toml
+_site/

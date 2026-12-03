@@ -81,6 +81,23 @@ supports **WebSockets**, which Streamlit needs.
 3. Space **Settings → Variables and secrets**: add `GEMINI_API_KEY` and `GITHUB_TOKEN` as **Secrets**.
 4. The Space builds from the `Dockerfile`. Free Spaces sleep after a period without visitors and wake on the next visit.
 
+## E. GitHub Pages: in-browser version (free, never sleeps, no server)
+
+The workflow `.github/workflows/pages.yml` publishes a build that runs **entirely in the visitor's browser**
+(Python via [stlite](https://github.com/whitphx/stlite)/Pyodide) to `https://<user>.github.io/<repo>/`.
+
+**One-time setup:** repo **Settings → Pages → Build and deployment → Source: GitHub Actions**. Every push to `main`
+then redeploys automatically (watch it under the **Actions** tab, workflow *Deploy web app*).
+
+How it differs from the server version:
+- **No secrets, ever.** Don't try to add server keys: anything in the page would be public. Visitors who want AI
+  guides paste their own free Gemini key in the sidebar; it never leaves their browser except to Google.
+- **GitHub quota is per visitor** (60 requests/hour each, about 10 analyses), so it scales to any number of visitors.
+- **No shared cache**: each visitor computes their own results.
+- **First load takes about 10–30 seconds** while the browser downloads Python; repeat visits are faster.
+
+Build it locally with `python scripts/build_web.py _site`, then `python -m http.server -d _site 8000`.
+
 ---
 
 ## Capacity (100–500 users)

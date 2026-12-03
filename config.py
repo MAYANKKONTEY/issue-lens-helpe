@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -171,15 +172,22 @@ class Settings:
     __str__ = __repr__
 
 
+# True when running inside the browser (stlite / Pyodide build on GitHub Pages).
+# There, every visitor runs their own copy: there are no server keys to protect,
+# GitHub quota is per visitor's IP, and threads are unavailable.
+IS_BROWSER = sys.platform == "emscripten"
+
+
 def load_settings() -> Settings:
     """Resolve all settings. Cheap; safe to call on every Streamlit rerun."""
+    session_default = 1000 if IS_BROWSER else 10
     return Settings(
         gemini_api_key=get_secret("GEMINI_API_KEY", "GOOGLE_API_KEY"),
         github_token=get_secret("GITHUB_TOKEN"),
         gemma_model=get_raw("GEMMA_MODEL"),
         cache_ttl_seconds=get_int("CACHE_TTL_SECONDS", 3600, minimum=0, maximum=7 * 24 * 3600),
         max_analyses_per_session_per_hour=get_int(
-            "MAX_ANALYSES_PER_SESSION_PER_HOUR", 10, minimum=1, maximum=10_000
+            "MAX_ANALYSES_PER_SESSION_PER_HOUR", session_default, minimum=1, maximum=10_000
         ),
         max_concurrent_ai_calls=get_int("MAX_CONCURRENT_AI_CALLS", 4, minimum=1, maximum=64),
         allow_user_keys=get_bool("ALLOW_USER_KEYS", True),

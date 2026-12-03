@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+  <title>IssueLens</title>
+  <meta name="description" content="Paste a GitHub issue and get a beginner-friendly contribution guide grounded in the real code. Runs entirely in your browser." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔎</text></svg>" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.12.2/build/stlite.css" />
+  <style>
+    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --accent: #2f81f7; }
+    html, body { margin: 0; background: var(--bg); color: var(--fg); }
+    #boot {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; padding: 16px; text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #boot h1 { margin: 0; font-size: 28px; }
+    #boot p { margin: 0; color: var(--muted); max-width: 440px; line-height: 1.5; }
+    .bar { width: min(320px, 80vw); height: 4px; background: #21262d; border-radius: 2px; overflow: hidden; }
+    .bar span { display: block; width: 35%; height: 100%; background: var(--accent); animation: slide 1.2s ease-in-out infinite; }
+    @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+    #boot noscript { color: #f85149; }
+  </style>
+</head>
+<body>
+  <div id="boot">
+    <h1>🔎 IssueLens</h1>
+    <div class="bar"><span></span></div>
+    <p>Loading Python in your browser… the first visit takes 10–30 seconds, later visits are faster.</p>
+    <noscript>IssueLens needs JavaScript enabled.</noscript>
+  </div>
+  <div id="root"></div>
+  <script type="module">
+    import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.12.2/build/stlite.js";
+
+    // Both values are filled in by scripts/build_web.py (do not edit by hand).
+    const files = /*FILES*/[];
+    const v = "__BUILD_ID__";
+    const fileMap = Object.fromEntries(files.map((f) => [f, { url: `./${f}?v=${v}` }]));
+
+    const controller = mount(
+      {
+        requirements: ["pydantic>=2", "requests"],
+        entrypoint: "app.py",
+        files: fileMap,
+        streamlitConfig: {
+          "client.toolbarMode": "viewer",
+          "client.showErrorDetails": false,
+          "theme.base": "dark",
+          "theme.primaryColor": "#2f81f7",
+          "theme.backgroundColor": "#0d1117",
+          "theme.secondaryBackgroundColor": "#161b22",
+          "theme.textColor": "#e6edf3",
+        },
+      },
+      document.getElementById("root"),
+    );
+    // Hide the splash once Streamlit has rendered something.
+    const hide = () => { const b = document.getElementById("boot"); if (b) b.remove(); };
+    const obs = new MutationObserver(() => {
+      if (document.querySelector("[data-testid='stApp'] h1, [data-testid='stAppViewContainer'] h1")) { hide(); obs.disconnect(); }
+    });
+    obs.observe(document.getElementById("root"), { childList: true, subtree: true });
+    window.__issuelens = controller;
+  </script>
+</body>
+</html>

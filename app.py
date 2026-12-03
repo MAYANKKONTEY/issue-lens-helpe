@@ -225,8 +225,15 @@ class _RateStatusBoard:
             if start:
                 self._refreshing.add(token_fp)
         if start:
-            threading.Thread(target=self._refresh, args=(token_fp, token), daemon=True,
-                             name="issuelens-rate-status").start()
+            if config.IS_BROWSER:
+                # Pyodide has no threads; a quick synchronous call is fine there because
+                # each visitor runs their own copy of the app.
+                self._refresh(token_fp, token)
+                with self._lock:
+                    entry = self._data.get(token_fp)
+            else:
+                threading.Thread(target=self._refresh, args=(token_fp, token), daemon=True,
+                                 name="issuelens-rate-status").start()
         return dict(entry[1]) if entry else {}
 
     def _refresh(self, token_fp: str, token: Optional[str]) -> None:
@@ -433,6 +440,8 @@ def render_sidebar() -> Any:
         st.markdown("### ⚙️ Engine")
         if SETTINGS.has_server_gemini_key:
             st.success("Gemma 4: server key configured ✓", icon="🤖")
+        elif config.IS_BROWSER:
+            st.info("Gemma 4: add your own Gemini key below for AI guides (offline mode until then)", icon="🧮")
         else:
             st.warning("Gemma 4: not configured — offline mode", icon="🧮")
         if SETTINGS.has_server_github_token:
@@ -441,13 +450,14 @@ def render_sidebar() -> Any:
             st.info("GitHub: anonymous (60 requests/hour)", icon="🐙")
 
         if SETTINGS.allow_user_keys:
-            with st.expander("Use your own keys (optional)"):
+            with st.expander("Use your own keys (optional)", expanded=config.IS_BROWSER):
                 st.text_input(
                     "Gemini API key",
                     key="user_gemini_key",
                     type="password",
                     max_chars=256,
-                    placeholder="Leave empty to use the server setting",
+                    placeholder=("Optional — stays in this browser tab" if config.IS_BROWSER
+                                 else "Leave empty to use the server setting"),
                     help="Get one at aistudio.google.com. Used only for this browser session.",
                 )
                 st.text_input(
@@ -455,7 +465,8 @@ def render_sidebar() -> Any:
                     key="user_github_token",
                     type="password",
                     max_chars=256,
-                    placeholder="Leave empty to use the server setting",
+                    placeholder=("Optional — stays in this browser tab" if config.IS_BROWSER
+                                 else "Leave empty to use the server setting"),
                     help="A classic or fine-grained token with no scopes is enough for public repos.",
                 )
                 st.caption("🔒 Keys stay in this session's memory only. They are never stored, logged or shared.")
@@ -801,11 +812,17 @@ def render_footer() -> None:
         f"IssueLens v{config.APP_VERSION} · [Source on GitHub]({config.REPO_URL}) · "
         f"[Report a problem]({config.REPO_URL}/issues) · MIT License"
     )
-    st.caption(
-        "🔒 Privacy: IssueLens only reads public GitHub data. API keys you enter are kept in your session's memory "
-        "and are never stored or logged. Finished analyses of public issues are cached for "
-        f"{max(1, SETTINGS.cache_ttl_seconds // 60)} minutes and shared so repeat visits are instant."
-    )
+    if config.IS_BROWSER:
+        st.caption(
+            "🔒 Privacy: this version runs entirely in your browser. It talks directly to GitHub (and to Google's "
+            "Gemini API only if you add your own key); no IssueLens server sees your data or keys."
+        )
+    else:
+        st.caption(
+            "🔒 Privacy: IssueLens only reads public GitHub data. API keys you enter are kept in your session's "
+            "memory and are never stored or logged. Finished analyses of public issues are cached for "
+            f"{max(1, SETTINGS.cache_ttl_seconds // 60)} minutes and shared so repeat visits are instant."
+        )
 
 
 def _select_demo(key: str) -> None:
@@ -888,13 +905,22 @@ def main() -> None:
         render_result(bundle)
     elif not isinstance(err, PipelineError):
         with st.container(border=True):
+            step3 = (
+                "3. Press **Analyze** (or Enter). Results you already opened load instantly."
+                if config.IS_BROWSER
+                else "3. Press **Analyze** (or Enter). Popular issues load instantly from the shared cache."
+            )
             st.markdown(
                 "**How to use IssueLens**\n\n"
                 "1. Open any issue in a public GitHub repository (look for the `good first issue` label).\n"
-                "2. Copy the URL from your browser and paste it above.\n"
-                "3. Press **Analyze** (or Enter). Popular issues load instantly from the shared cache."
+                "2. Copy the URL from your browser and paste it above.\n" + step3
             )
-            if not SETTINGS.has_server_gemini_key:
+            if config.IS_BROWSER and not SETTINGS.has_server_gemini_key:
+                st.caption(
+                    "ℹ️ This version runs entirely in your browser. Guides are built offline; for AI guides, "
+                    "open the sidebar (») and add your own free Gemini key from aistudio.google.com."
+                )
+            elif not SETTINGS.has_server_gemini_key:
                 st.caption("ℹ️ No Gemini key is configured on this server, so guides are built offline without AI.")
 
     render_footer()

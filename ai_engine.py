@@ -28,6 +28,7 @@ import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -768,10 +769,83 @@ def classify_error(exc: BaseException) -> str:
 # Client cache and process-wide capability memory
 # ============================================================================
 
+class GeminiRestError(Exception):
+    """HTTP error from the Gemini REST API (mirrors google.genai's ``code``/``status``)."""
+
+    def __init__(self, code: int, status: str, message: str) -> None:
+        super().__init__(f"{code} {status}: {message}")
+        self.code = code
+        self.status = status
+
+
+class _RestModels:
+    def __init__(self, api_key: str, timeout_s: float, base_url: str) -> None:
+        self._api_key = api_key
+        self._timeout_s = timeout_s
+        self._base_url = base_url.rstrip("/")
+
+    def __repr__(self) -> str:  # never expose the key
+        return f"<Gemini REST models base={self._base_url}>"
+
+    def generate_content(self, model: str, contents: str, config: Optional[Dict[str, Any]] = None) -> Any:
+        import requests  # local import: only needed on this path
+
+        cfg = dict(config or {})
+        generation_config: Dict[str, Any] = {}
+        for src, dst in (("temperature", "temperature"), ("max_output_tokens", "maxOutputTokens"),
+                         ("response_mime_type", "responseMimeType")):
+            if cfg.get(src) is not None:
+                generation_config[dst] = cfg[src]
+        body = {"contents": [{"role": "user", "parts": [{"text": contents}]}],
+                "generationConfig": generation_config}
+        url = f"{self._base_url}/v1beta/models/{quote(model, safe='-._')}:generateContent"
+        try:
+            resp = requests.post(url, json=body, timeout=self._timeout_s,
+                                 headers={"x-goog-api-key": self._api_key, "Content-Type": "application/json"})
+        except requests.exceptions.Timeout as e:
+            raise TimeoutError(f"Gemini request timed out: {type(e).__name__}") from None
+        except requests.exceptions.RequestException as e:
+            raise ConnectionError(f"Could not reach the Gemini API: {type(e).__name__}") from None
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        if not resp.ok:
+            err = data.get("error", {}) if isinstance(data, dict) else {}
+            raise GeminiRestError(int(err.get("code") or resp.status_code),
+                                  str(err.get("status") or ""),
+                                  str(err.get("message") or resp.reason or "request failed")[:500])
+        parts = []
+        for cand in (data.get("candidates") or [])[:1]:
+            for part in ((cand.get("content") or {}).get("parts") or []):
+                if isinstance(part, dict) and not part.get("thought") and isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+        return type("RestResponse", (), {"text": "".join(parts)})()
+
+
+class RestGenAIClient:
+    """Dependency-free stand-in for ``google.genai.Client`` (only ``models.generate_content``).
+
+    Used when the SDK is not installed, e.g. in the in-browser (Pyodide/stlite) build.
+    """
+
+    def __init__(self, api_key: str, timeout_s: float = DEFAULT_TIMEOUT_SECONDS,
+                 base_url: Optional[str] = None) -> None:
+        self.models = _RestModels(
+            api_key, timeout_s,
+            base_url or os.environ.get("GEMINI_API_BASE") or "https://generativelanguage.googleapis.com")
+
+    def __repr__(self) -> str:
+        return "<RestGenAIClient>"
+
+
 @functools.lru_cache(maxsize=8)
 def _cached_genai_client(api_key: str, timeout_ms: int) -> Any:
-    from google import genai  # type: ignore
-    from google.genai import types  # type: ignore
+    try:
+        from google import genai  # type: ignore
+        from google.genai import types  # type: ignore
+    except ImportError:
+        return RestGenAIClient(api_key, timeout_s=timeout_ms / 1000.0)
 
     http_options = types.HttpOptions(
         timeout=timeout_ms,

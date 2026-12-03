@@ -13,6 +13,7 @@ Performs deterministic, evidence-based keyword extraction and file discovery:
 
 import os
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -1391,6 +1392,8 @@ def build_repository_evidence(
         return []
 
     paths = [info["path"] for info in unique]
+    if sys.platform == "emscripten":  # Pyodide (in-browser build): no threads
+        max_workers = 1
     if max_workers and max_workers > 1 and len(paths) > 1:
         with ThreadPoolExecutor(max_workers=min(max_workers, len(paths))) as pool:
             fetched = list(pool.map(lambda p: _fetch_content(client, owner, repo, p, ref), paths))
